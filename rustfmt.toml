@@ -1,0 +1,14 @@
+# Enable unstable features. Required for import grouping and custom alignments.
+unstable_features = true
+
+# Group and sort import (use) statements into distinct blocks.
+# Groups will be split into: std/core/alloc, external crates, and local crates.
+group_imports = "StdExternalCrate"
+
+# The maximum error distance allowed for aligning struct fields vertically.
+# Set to 50 to accommodate longer field names without breaking the layout.
+struct_field_align_threshold = 50
+
+# Force struct literals to always wrap across multiple lines (width = 0).
+# This enforces consistent vertical alignment for multi-line field initializations.
+struct_lit_width = 0
