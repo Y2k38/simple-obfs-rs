@@ -452,33 +452,50 @@ async fn launch_or_create(host: &str, port: u16, ipv6first: bool) -> Result<TcpL
         let error = unsafe { launch_activate_socket(name.as_ptr(), &mut fds, &mut cnt) };
 
         if error == 0 {
-            if cnt == 1 && !fds.is_null() {
-                let raw_fd = unsafe { *fds };
-
+            // Always free the fds array returned by launch_activate_socket.
+            let raw_fd = if !fds.is_null() && cnt == 1 {
+                let fd = unsafe { *fds };
                 unsafe { libc::free(fds as *mut libc::c_void) };
+                Some(fd)
+            } else {
+                if !fds.is_null() {
+                    unsafe { libc::free(fds as *mut libc::c_void) };
+                }
+                None
+            };
 
-                tracing::info!(
-                    "Successfully inherited socket from macOS launchd (fd: {})",
-                    raw_fd
-                );
+            match raw_fd {
+                Some(raw_fd) => {
+                    tracing::info!(
+                        "Successfully inherited socket from macOS launchd (fd: {})",
+                        raw_fd
+                    );
 
-                let std_listener = unsafe { std::net::TcpListener::from_raw_fd(raw_fd) };
-                match TcpListener::from_std(std_listener) {
-                    Ok(l) => return Ok(l),
-                    Err(e) => {
-                        return Err(AppError::StartupFailed(
-                            "convert std socket to Tokio",
-                            e.to_string(),
-                        ));
+                    let std_listener = unsafe { std::net::TcpListener::from_raw_fd(raw_fd) };
+                    match TcpListener::from_std(std_listener) {
+                        Ok(l) => return Ok(l),
+                        Err(e) => {
+                            return Err(AppError::Other(format!(
+                                "Failed to convert standard socket to Tokio TcpListener: {}",
+                                e
+                            )));
+                        }
                     }
                 }
-            } else {
-                tracing::error!(
-                    "Please don't specify multiple socket entries in your launchd.plist"
-                );
-                return Err(AppError::Other(
-                    "Multiple entries are not supported".to_string(),
-                ));
+                None if cnt == 0 => {
+                    tracing::error!("launchd returned success but provided no socket fds");
+                    return Err(AppError::Other(
+                        "launchd socket entry has no fds configured".to_string(),
+                    ));
+                }
+                None => {
+                    tracing::error!(
+                        "Please don't specify multiple socket entries in your launchd.plist"
+                    );
+                    return Err(AppError::Other(
+                        "Multiple launchd socket entries not supported".to_string(),
+                    ));
+                }
             }
         } else if error != libc::ESRCH && error != libc::ENOENT {
             tracing::error!(

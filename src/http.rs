@@ -206,7 +206,7 @@ Sec-WebSocket-Accept: {ws_accept}\r\n\
             return Result::NeedMore;
         }
 
-        if !protocol_ok || !host_ok {
+        if !protocol_ok || (!self.host.is_empty() && !host_ok) {
             return Result::Error("Required headers missing or invalid".to_string());
         }
 

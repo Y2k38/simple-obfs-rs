@@ -7,6 +7,8 @@ pub fn protect_socket(fd_to_protect: std::os::unix::io::RawFd) -> std::io::Resul
 
     // 1. Create an AF_UNIX stream socket and connect to the specified path
     //    This handles socket(), memset(), and connect() under the hood.
+    // "protect_path" is a relative path as specified by the SIP003 Android plugin convention.
+    // sslocal sets the working directory before spawning the plugin, so this resolves correctly.
     let path = "protect_path";
     let mut stream = UnixStream::connect(path).map_err(|e| {
         tracing::error!("[android] connect() failed for protect_path: {}", e);

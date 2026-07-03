@@ -274,7 +274,7 @@ impl Tls {
                     state.frame.idx = 0;
                 }
             } else {
-                if state.frame.len > 2 ^ 14 {
+                if state.frame.len > (1 << 14) {
                     return Result::Error("TLS frame too large".to_string());
                 }
 
