@@ -79,7 +79,7 @@ pub fn init_nofile(nofile: u64) -> Result<(), AppError> {
 }
 
 #[cfg(not(unix))]
-pub fn init_nofile(_nofile: u64, _verbose: bool) -> Result<(), AppError> {
+pub fn init_nofile(_nofile: u64) -> Result<(), AppError> {
     Ok(())
 }
 
@@ -172,7 +172,42 @@ pub async fn create_outbound_stream(
         (cfg.fast_open, cfg.mptcp)
     };
 
-    // no sigpipe
+    tracing::debug!("Opening outbound connection to {}", addr);
+
+    let domain = if addr.is_ipv4() {
+        Domain::IPV4
+    } else {
+        Domain::IPV6
+    };
+
+    // socket
+    let socket = if mptcp && !is_server {
+        // mptcp
+        #[cfg(target_os = "linux")]
+        {
+            match Socket::new(domain, Type::STREAM, Some(socket2::Protocol::from(262))) {
+                Ok(sock) => sock,
+                Err(e) => {
+                    tracing::debug!(
+                        "Native MPTCP is not supported by the current Linux kernel (error: {}). Falling back to regular TCP.",
+                        e
+                    );
+                    Socket::new(domain, Type::STREAM, Some(socket2::Protocol::TCP))?
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Socket::new(domain, Type::STREAM, Some(socket2::Protocol::TCP))?
+        }
+    } else {
+        Socket::new(domain, Type::STREAM, Some(socket2::Protocol::TCP))?
+    };
+
+    socket.set_nonblocking(true)?;
+
+    // SO_NOSIGPIPE: prevent SIGPIPE on broken connections (BSD/macOS only).
+    // On Linux, SIGPIPE is ignored globally in lifecycle::listen.
     #[cfg(any(
         target_os = "macos",
         target_os = "ios",
@@ -192,44 +227,12 @@ pub async fn create_outbound_stream(
             )
         };
         if res != 0 {
-            log::debug!(
+            tracing::debug!(
                 "Failed to set SO_NOSIGPIPE (non-fatal): {}",
                 std::io::Error::last_os_error()
             );
         }
     }
-
-    let domain = if addr.is_ipv4() {
-        Domain::IPV4
-    } else {
-        Domain::IPV6
-    };
-
-    // socket
-    let socket = if mptcp && !is_server {
-        // mptcp
-        #[cfg(target_os = "linux")]
-        {
-            match Socket::new(domain, Type::STREAM, Some(socket2::Protocol::from(262))) {
-                Ok(sock) => sock,
-                Err(e) => {
-                    log::debug!(
-                        "Native MPTCP is not supported by the current Linux kernel (error: {}). Falling back to regular TCP.",
-                        e
-                    );
-                    Socket::new(domain, Type::STREAM, Some(socket2::Protocol::TCP))?
-                }
-            }
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            Socket::new(domain, Type::STREAM, Some(socket2::Protocol::TCP))?
-        }
-    } else {
-        Socket::new(domain, Type::STREAM, Some(socket2::Protocol::TCP))?
-    };
-
-    socket.set_nonblocking(true)?;
 
     // tcp fast open
     if fast_open {
@@ -248,16 +251,16 @@ pub async fn create_outbound_stream(
                 )
             };
             if res != 0 {
-                return Err(AppError::StartupFailed(
-                    "TCP Fast Open initialization",
-                    std::io::Error::last_os_error().to_string(),
-                ));
+                tracing::warn!(
+                    "TCP Fast Open (TCP_FASTOPEN_CONNECT) is unavailable on this system ({}); falling back to regular TCP.",
+                    std::io::Error::last_os_error()
+                );
             }
         }
 
         #[cfg(not(target_os = "linux"))]
         {
-            log::debug!(
+            tracing::debug!(
                 "The current platform does not support enabling client-side TFO directly during connect; falling back to regular TCP connection"
             );
         }
@@ -266,13 +269,14 @@ pub async fn create_outbound_stream(
     if is_server {
         // reuse address
         if let Err(e) = socket.set_reuse_address(true) {
-            log::debug!("Failed to set SO_REUSEADDR: {}", e);
+            tracing::debug!("Failed to set SO_REUSEADDR: {}", e);
         }
 
         if let Some(bind_addr) = config.read().await.bind_addr.clone() {
             // bind to address
             utils::bind_to_address(&socket, &bind_addr)
                 .map_err(|e| AppError::StartupFailed("bind_address", e.to_string()))?;
+            tracing::debug!("Outbound socket source address bound to {}", bind_addr);
         }
     }
 
@@ -281,10 +285,11 @@ pub async fn create_outbound_stream(
         #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
         {
             socket.bind_device(Some(iface.as_bytes()))?;
+            tracing::debug!("Outbound socket bound to network interface {}", iface);
         }
         #[cfg(not(any(target_os = "android", target_os = "fuchsia", target_os = "linux")))]
         {
-            log::debug!(
+            tracing::debug!(
                 "The current platform does not support binding a network interface via bind_device: {}",
                 iface
             );
@@ -296,7 +301,8 @@ pub async fn create_outbound_stream(
     match socket.connect(&remote_sockaddr) {
         Ok(_) => Ok(TcpStream::from_std(socket.into())?),
         Err(ref e)
-            if e.raw_os_error() == Some(115) || e.kind() == std::io::ErrorKind::WouldBlock =>
+            if e.raw_os_error() == Some(libc::EINPROGRESS)
+                || e.kind() == std::io::ErrorKind::WouldBlock =>
         {
             let std_stream: std::net::TcpStream = socket.into();
             Ok(TcpStream::from_std(std_stream)?)

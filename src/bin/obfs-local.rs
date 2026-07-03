@@ -68,30 +68,30 @@ async fn main() {
     let lifecycle_token = token.clone();
     tokio::spawn(async move {
         if let Err(e) = lifecycle::listen(lifecycle_token).await {
-            log::error!("Lifecycle listener exited with error: {}", e);
+            tracing::error!("Lifecycle listener exited with error: {}", e);
             std::process::exit(1);
         }
     });
 
     // step 5: wait for signals or app exit
-    log::info!("System initialization completed, entering main loop...");
+    tracing::info!("System initialization completed, entering main loop...");
 
     run(token, Arc::new(RwLock::new(config))).await;
 
-    log::info!("Program exited safely");
+    tracing::info!("Program exited safely");
 }
 
 async fn run(token: CancellationToken, config: Arc<RwLock<Config>>) {
     tokio::select! {
         _ = token.cancelled() => {
-            log::info!("Received stop signal, preparing for graceful shutdown...");
+            tracing::info!("Received stop signal, preparing for graceful shutdown...");
         }
         _ = do_run(config) => {
-            log::info!("Proxy main logic has exited.");
+            tracing::info!("Proxy main logic has exited.");
         }
     }
 
-    log::info!("Process is preparing for safe shutdown.");
+    tracing::info!("Process is preparing for safe shutdown.");
 }
 
 async fn do_run(config: Arc<RwLock<Config>>) {
@@ -106,6 +106,11 @@ async fn do_run(config: Arc<RwLock<Config>>) {
             cfg.ipv6first,
         )
     };
+
+    match &obfs {
+        Some(mode) => tracing::info!("Obfs mode: {:?}", mode),
+        None => tracing::info!("Obfs mode: none (plain TCP relay)"),
+    }
 
     let engine: Arc<dyn Obfs> = simple_obfs_rs::new_engine(
         obfs,
@@ -128,17 +133,17 @@ async fn do_run(config: Arc<RwLock<Config>>) {
     let listener = match launch_or_create(&listen_addr[0], listen_port, ipv6first).await {
         Ok(l) => l,
         Err(e) => {
-            log::error!("{}", e);
+            tracing::error!("{}", e);
             return;
         }
     };
 
-    log::info!("Listening on {}:{}", listen_addr[0], listen_port);
+    tracing::info!("Listening on {}:{}", listen_addr[0], listen_port);
 
     loop {
         match listener.accept().await {
             Ok((client_stream, client_addr)) => {
-                log::info!("Accepted incoming connection from {}", client_addr);
+                tracing::info!("Accepted incoming connection from {}", client_addr);
 
                 let ctx = Arc::clone(&ctx);
                 tokio::spawn(async move {
@@ -146,7 +151,7 @@ async fn do_run(config: Arc<RwLock<Config>>) {
                 });
             }
             Err(e) => {
-                log::error!("Failed to accept incoming connection: {}", e);
+                tracing::error!("Failed to accept incoming connection: {}", e);
                 continue;
             }
         }
@@ -154,6 +159,39 @@ async fn do_run(config: Arc<RwLock<Config>>) {
 }
 
 async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
+    // Step 1: Read first chunk from client BEFORE connecting to remote (lazy connect).
+    // This avoids wasting a remote connection when the client sends nothing.
+    let _ = client_stream.set_nodelay(true);
+
+    let (mut client_read, mut client_write) = client_stream.into_split();
+
+    let timeout_secs = ctx.config.read().await.timeout_secs;
+    let remote_timeout = Duration::from_secs(timeout_secs);
+    let first_send_timeout = Duration::from_secs(timeout_secs.min(MAX_CONNECT_TIMEOUT));
+
+    let mut first_buf = BytesMut::with_capacity(BUF_SIZE);
+    let mut state = State::new();
+
+    // read_buf uses BufMut and correctly fills into the uninitialized capacity.
+    let n = match client_read.read_buf(&mut first_buf).await {
+        Ok(0) => {
+            tracing::debug!("Client closed connection before sending any data");
+            return;
+        }
+        Ok(n) => n,
+        Err(e) => {
+            tracing::error!("Failed to read first chunk from client: {}", e);
+            return;
+        }
+    };
+
+    STATS
+        .tx
+        .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+
+    ctx.engine.encode_request(&mut first_buf, &mut state);
+
+    // Step 2: Now that we have data, resolve and connect to remote.
     let (destination_addr, destination_port, ipv6first) = {
         let cfg = ctx.config.read().await;
         (
@@ -167,124 +205,132 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
         match utils::get_sockaddr(addr, destination_port, ipv6first).await {
             Ok(a) => resolved_addrs.push(a),
             Err(e) => {
-                log::error!("Failed to resolve address '{}': {}", addr, e);
+                tracing::error!("Failed to resolve address '{}': {}", addr, e);
                 continue;
             }
         }
     }
     if resolved_addrs.is_empty() {
-        log::error!("No valid remote address available; unable to start the server");
+        tracing::error!("No valid remote address available; unable to start the server");
         return;
     }
 
-    let picked_addr = resolved_addrs.choose(&mut rand::rng()).unwrap();
+    let picked_addr = *resolved_addrs.choose(&mut rand::rng()).unwrap();
 
-    log::info!("Picked remote server address: {}", picked_addr);
+    tracing::debug!("Picked remote server address: {}", picked_addr);
 
-    let remote_stream =
-        match create_outbound_stream(*picked_addr, Arc::clone(&ctx.config), false).await {
+    let mut remote_stream =
+        match create_outbound_stream(picked_addr, Arc::clone(&ctx.config), false).await {
             Ok(stream) => stream,
             Err(e) => {
-                log::error!("Failed to connect to remote server {}: {}", picked_addr, e);
+                tracing::error!("Failed to connect to remote server {}: {}", picked_addr, e);
                 return;
             }
         };
 
-    // NoDelay
-    let _ = client_stream.set_nodelay(true);
     let _ = remote_stream.set_nodelay(true);
 
-    let (mut client_read, mut client_write) = client_stream.into_split();
-    let (mut remote_read, mut remote_write) = remote_stream.into_split();
+    // Step 3: Android VPN socket protection (must happen before first write).
+    #[cfg(target_os = "android")]
+    {
+        let vpn_mode = {
+            let cfg = ctx.config.read().await;
+            cfg.vpn
+        };
 
-    let nagle_triggered = Arc::new(AtomicBool::new(false));
-    let timeout_secs = ctx.config.read().await.timeout_secs;
-    let remote_timeout = Duration::from_secs(timeout_secs);
-    let first_send_timeout = Duration::from_secs(timeout_secs.min(MAX_CONNECT_TIMEOUT));
+        if vpn_mode {
+            if let Ok(peer_addr) = remote_stream.peer_addr() {
+                let mut not_protect = false;
+                if let std::net::SocketAddr::V4(addr_v4) = peer_addr {
+                    if addr_v4.ip().is_loopback() {
+                        not_protect = true;
+                    }
+                }
 
-    let engine = Arc::clone(&ctx.engine);
+                if !not_protect {
+                    use std::os::unix::io::AsRawFd;
+                    let fd = remote_stream.as_raw_fd();
+
+                    // protect_socket uses blocking Unix socket I/O; run it off the
+                    // Tokio thread pool so we don't stall the async runtime.
+                    let protect_result = tokio::task::spawn_blocking(move || {
+                        simple_obfs_rs::android::protect_socket(fd)
+                    })
+                    .await;
+
+                    match protect_result {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => {
+                            tracing::error!("Android VPN protect failed: {}", e);
+                            return;
+                        }
+                        Err(e) => {
+                            tracing::error!("Android VPN protect task panicked: {}", e);
+                            return;
+                        }
+                    }
+                    tracing::debug!(
+                        "Successfully protected outbound socket from Android VPN routing (fd: {}).",
+                        fd
+                    );
+                }
+            }
+        }
+    }
+
+    // Step 4: Send the first (already encoded) chunk to remote.
+    // On ENOTCONN the kernel rejected TCP_FASTOPEN_CONNECT; disable TFO in config,
+    // reconnect once without it, and resend — matching C shadowsocks fallback behaviour.
     let config = Arc::clone(&ctx.config);
-    let client_to_remote = tokio::spawn(async move {
-        let mut buf = BytesMut::with_capacity(BUF_SIZE);
-        let mut state = State::new();
-
-        match client_read.read(&mut buf).await {
-            Ok(0) => {
-                log::info!("Client connection has been closed");
-                return;
+    match timeout(first_send_timeout, remote_stream.write_all(&first_buf)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) if e.raw_os_error() == Some(libc::ENOTCONN) => {
+            tracing::warn!(
+                "TCP Fast Open unavailable (ENOTCONN); disabling TFO and reconnecting..."
+            );
+            {
+                let mut cfg = config.write().await;
+                cfg.fast_open = false;
             }
-            Ok(n) => {
-                STATS
-                    .tx
-                    .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
-
-                engine.encode_request(&mut buf, &mut state);
-
-                // Android
-                #[cfg(target_os = "android")]
-                {
-                    let vpn_mode = {
-                        let cfg = config.read().await;
-                        cfg.vpn
-                    };
-
-                    if vpn_mode {
-                        if let Ok(peer_addr) = remote_write.peer_addr() {
-                            let mut not_protect = false;
-                            if let std::net::SocketAddr::V4(addr_v4) = peer_addr {
-                                if addr_v4.ip().is_loopback() {
-                                    not_protect = true;
-                                }
-                            }
-
-                            if !not_protect {
-                                use std::os::unix::io::AsRawFd;
-                                let fd = remote_write.as_ref().as_raw_fd();
-
-                                if let Err(e) = simple_obfs_rs::android::protect_socket(fd) {
-                                    log::error!("Android VPN protect failed: {}", e);
-                                    return;
-                                }
-                                log::debug!(
-                                    "Successfully protected outbound socket from Android VPN routing (fd: {}).",
-                                    fd
-                                );
-                            }
-                        }
-                    }
-                }
-
-                match timeout(first_send_timeout, remote_write.write_all(&buf)).await {
-                    Ok(Ok(_)) => {}
-                    Ok(Err(e)) => {
-                        if e.raw_os_error() == Some(libc::ENOTCONN) {
-                            log::error!(
-                                "TFO is unavailable on this platform/environment; attempting fallback..."
-                            );
-                            let mut cfg = config.write().await;
-                            cfg.fast_open = false;
-                        }
-                        log::error!("Failed to write data to remote: {}", e);
+            remote_stream =
+                match create_outbound_stream(picked_addr, Arc::clone(&ctx.config), false).await {
+                    Ok(s) => s,
+                    Err(e) => {
+                        tracing::error!("Reconnect after TFO fallback failed: {}", e);
                         return;
                     }
-                    Err(_) => {
-                        log::error!("Timed out while writing data to the remote");
-                        return;
-                    }
-                }
-
-                buf.clear();
-            }
-            Err(e) => {
-                log::error!("Failed to read data from client: {}", e);
+                };
+            let _ = remote_stream.set_nodelay(true);
+            if let Err(e) = remote_stream.write_all(&first_buf).await {
+                tracing::error!("Failed to write first chunk after TFO fallback: {}", e);
                 return;
             }
         }
+        Ok(Err(e)) => {
+            tracing::error!("Failed to write first chunk to remote: {}", e);
+            return;
+        }
+        Err(_) => {
+            tracing::error!("Timed out while writing first chunk to remote");
+            return;
+        }
+    }
+    drop(first_buf);
+
+    let (mut remote_read, mut remote_write) = remote_stream.into_split();
+
+    // Step 5: Spawn bidirectional relay tasks.
+    let nagle_triggered = Arc::new(AtomicBool::new(false));
+
+    let engine = Arc::clone(&ctx.engine);
+    let client_to_remote = tokio::spawn(async move {
+        let mut buf = BytesMut::with_capacity(BUF_SIZE);
+        let mut state = state;
 
         loop {
-            match client_read.read(&mut buf).await {
+            match client_read.read_buf(&mut buf).await {
                 Ok(0) => {
-                    log::info!("Client connection has been closed");
+                    tracing::debug!("Client connection has been closed");
                     break;
                 }
                 Ok(n) => {
@@ -295,14 +341,14 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
                     engine.encode_request(&mut buf, &mut state);
 
                     if let Err(e) = remote_write.write_all(&buf).await {
-                        log::error!("Failed to write data to remote: {}", e);
+                        tracing::error!("Failed to write data to remote: {}", e);
                         break;
                     }
 
                     buf.clear();
                 }
                 Err(e) => {
-                    log::error!("Failed to read data from client: {}", e);
+                    tracing::error!("Failed to read data from client: {}", e);
                     break;
                 }
             }
@@ -316,9 +362,9 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
         let mut state = State::new();
 
         loop {
-            match timeout(remote_timeout, remote_read.read(&mut buf)).await {
+            match timeout(remote_timeout, remote_read.read_buf(&mut buf)).await {
                 Ok(Ok(0)) => {
-                    log::info!("Remote connection has been closed");
+                    tracing::debug!("Remote connection has been closed");
                     break;
                 }
                 Ok(Ok(n)) => {
@@ -335,14 +381,14 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
                         }
                         Err(e) => {
                             if e.raw_os_error() == Some(libc::ENOTCONN) {
-                                log::error!(
+                                tracing::error!(
                                     "TFO is unavailable on this platform/environment; attempting fallback..."
                                 );
                                 let mut cfg = config.write().await;
                                 cfg.fast_open = false;
                             }
 
-                            log::error!("Timed out while writing data to the client: {}", e);
+                            tracing::error!("Failed to write data to client: {}", e);
                             break;
                         }
                     }
@@ -354,15 +400,15 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
                         let _ = remote_read.as_ref().set_nodelay(false);
 
                         nagle_triggered.store(true, Ordering::SeqCst);
-                        log::info!("Switched to Nagle mode (nodelay=false)");
+                        tracing::debug!("Switched to Nagle mode (nodelay=false)");
                     }
                 }
                 Ok(Err(e)) => {
-                    log::error!("Failed to read data from remote: {}", e);
+                    tracing::error!("Failed to read data from remote: {}", e);
                     break;
                 }
                 Err(_) => {
-                    log::warn!("Timed out while reading data from remote");
+                    tracing::warn!("Timed out while reading data from remote");
                     break;
                 }
             }
@@ -374,18 +420,18 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
 
     tokio::select! {
         _ = client_to_remote => {
-            log::info!("Upstream connection ended, closing connection.");
+            tracing::debug!("Upstream task finished, aborting downstream.");
             down_handle.abort();
         },
         _ = remote_to_client => {
-            log::info!("Downstream connection ended, closing connection.");
+            tracing::debug!("Downstream task finished, aborting upstream.");
             up_handle.abort();
         },
     }
 }
 
 #[cfg(target_os = "macos")]
-extern "C" {
+unsafe extern "C" {
     fn launch_activate_socket(
         name: *const libc::c_char,
         fds: *mut *mut libc::c_int,
@@ -411,7 +457,7 @@ async fn launch_or_create(host: &str, port: u16, ipv6first: bool) -> Result<TcpL
 
                 unsafe { libc::free(fds as *mut libc::c_void) };
 
-                log::info!(
+                tracing::info!(
                     "Successfully inherited socket from macOS launchd (fd: {})",
                     raw_fd
                 );
@@ -420,25 +466,29 @@ async fn launch_or_create(host: &str, port: u16, ipv6first: bool) -> Result<TcpL
                 match TcpListener::from_std(std_listener) {
                     Ok(l) => return Ok(l),
                     Err(e) => {
-                        return Err(AppError::System(format!(
-                            "Failed to convert standard socket to Tokio TcpListener: {}",
-                            e
-                        )));
+                        return Err(AppError::StartupFailed(
+                            "convert std socket to Tokio",
+                            e.to_string(),
+                        ));
                     }
                 }
             } else {
-                log::error!("Please don't specify multiple socket entries in your launchd.plist");
-                return Err(AppError::System(format!("Multiple entries not supported")));
+                tracing::error!(
+                    "Please don't specify multiple socket entries in your launchd.plist"
+                );
+                return Err(AppError::Other(
+                    "Multiple entries are not supported".to_string(),
+                ));
             }
         } else if error != libc::ESRCH && error != libc::ENOENT {
-            log::error!(
+            tracing::error!(
                 "launch_activate_socket() failed with system error code: {}",
                 error
             );
             return Err(AppError::Io(std::io::Error::from_raw_os_error(error)));
         }
 
-        log::debug!(
+        tracing::debug!(
             "Process not managed by launchd or socket name not found. Falling back to manual bind..."
         );
     }

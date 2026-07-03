@@ -74,4 +74,7 @@ pub enum AppError {
 
     #[error("Fatal startup failure during {0}: {1}")]
     StartupFailed(&'static str, String),
+
+    #[error("An unexpected error occurred: {0}")]
+    Other(String),
 }

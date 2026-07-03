@@ -1,6 +1,6 @@
 #[cfg(target_os = "android")]
 pub fn protect_socket(fd_to_protect: std::os::unix::io::RawFd) -> std::io::Result<()> {
-    use std::io::{Read, Write};
+    use std::io::Read;
     use std::os::unix::io::AsRawFd;
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
@@ -9,7 +9,7 @@ pub fn protect_socket(fd_to_protect: std::os::unix::io::RawFd) -> std::io::Resul
     //    This handles socket(), memset(), and connect() under the hood.
     let path = "protect_path";
     let mut stream = UnixStream::connect(path).map_err(|e| {
-        log::error!("[android] connect() failed for protect_path: {}", e);
+        tracing::error!("[android] connect() failed for protect_path: {}", e);
         e
     })?;
 
@@ -32,14 +32,14 @@ pub fn protect_socket(fd_to_protect: std::os::unix::io::RawFd) -> std::io::Resul
         None,
     )
     .map_err(|e| {
-        log::error!("[android] sendmsg (ancil_send_fd) failed: {:?}", e);
+        tracing::error!("[android] sendmsg (ancil_send_fd) failed: {:?}", e);
         std::io::Error::new(std::io::ErrorKind::Other, e)
     })?;
 
     // 4. Wait for the 1-byte response ack from the Android Java side (equivalent to recv)
     let mut response_buf = [0u8; 1];
     stream.read_exact(&mut response_buf).map_err(|e| {
-        log::error!("[android] recv ack failed: {}", e);
+        tracing::error!("[android] recv ack failed: {}", e);
         e
     })?;
 

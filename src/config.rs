@@ -18,9 +18,9 @@ struct Env {
     #[serde(rename = "ss_remote_port")]
     remote_port: Option<u16>,
     #[serde(rename = "ss_local_host")]
-    local_addr:  Option<String>,
+    local_addr: Option<String>,
     #[serde(rename = "ss_local_port")]
-    local_port:  Option<u16>,
+    local_port: Option<u16>,
     #[serde(rename = "ss_plugin_options")]
     plugin_opts: Option<String>,
 }
@@ -46,96 +46,96 @@ pub struct Args {
         long = "fast-open",
         help = "Enable TCP fast open with Linux kernel > 3.7.0"
     )]
-    fast_open:        bool,
+    fast_open: bool,
     #[cfg(target_os = "linux")]
     #[arg(long = "mptcp", help = "Enable Multipath TCP on MPTCP Kernel")]
-    mptcp:            bool,
+    mptcp: bool,
     #[arg(
         long = "obfs",
         value_name = "http|tls",
         help = "Enable obfuscating: HTTP or TLS (Experimental)"
     )]
-    obfs:             Option<ObfsMode>,
+    obfs: Option<ObfsMode>,
     #[arg(
         long = "obfs-host",
         value_name = "host_name",
         help = "Hostname for obfuscating (Experimental)"
     )]
-    obfs_host:        Option<String>,
+    obfs_host: Option<String>,
     #[arg(
         long = "obfs-uri",
         value_name = "uri_path",
         help = "HTTP path uri for obfuscating (Experimental)"
     )]
-    obfs_uri:         Option<String>,
+    obfs_uri: Option<String>,
     #[arg(
         long = "http-method",
         value_name = "METHOD",
         help = "HTTP request method for obfuscating (Experimental)"
     )]
-    http_method:      Option<String>,
+    http_method: Option<String>,
     #[arg(long = "failover", help = "")]
-    failover:         Option<String>,
+    failover: Option<String>,
     #[arg(long = "reverse_proxy", help = "")]
-    reverse_proxy:    bool,
+    reverse_proxy: bool,
     #[arg(
         short = 's',
         value_name = "server_host",
         help = " Host name or IP address of your remote server"
     )]
-    remote_addr:      Option<String>,
+    remote_addr: Option<String>,
     #[arg(
         short = 'p',
         value_name = "server_port",
         help = "Port number of your remote server"
     )]
-    remote_port:      Option<u16>,
+    remote_port: Option<u16>,
     #[arg(
         short = 'b',
         value_name = "local_address",
         help = "Local address or Bind address for obfs-server"
     )]
-    local_addr:       Option<String>,
+    local_addr: Option<String>,
     #[arg(
         short = 'l',
         value_name = "local_port",
         help = "Port number of your local server"
     )]
-    local_port:       Option<u16>,
+    local_port: Option<u16>,
     #[arg(
         short = 'r',
         value_name = "dst_address",
         help = "Destination address for obfs-server"
     )]
-    dst_addr:         Option<String>,
+    dst_addr: Option<String>,
     #[arg(
         short = 'f',
         value_name = "pid_file",
         help = "The file path to store pid"
     )]
-    pid_path:         Option<String>,
+    pid_path: Option<String>,
     #[arg(
         short = 't',
         value_name = "timeout",
         help = "Socket timeout in seconds"
     )]
-    timeout:          Option<u64>,
+    timeout: Option<u64>,
     #[arg(
         short = 'c',
         value_name = "config_file",
         help = "The path to config file"
     )]
-    conf_path:        Option<String>,
+    conf_path: Option<String>,
     #[arg(short = 'i')]
     egress_interface: Option<String>,
     #[arg(short = 'a', value_name = "user", help = "Run as another user")]
-    user:             Option<String>,
+    user: Option<String>,
     #[arg(short = 'n', value_name = "number", help = "Max number of open files")]
-    nofile:           Option<u64>,
+    nofile: Option<u64>,
     #[arg(short = 'v', help = "Verbose mode")]
-    verbose:          bool,
+    verbose: bool,
     #[arg(short = '6', help = "Resovle hostname to IPv6 address first")]
-    ipv6first:        bool,
+    ipv6first: bool,
 
     #[cfg(target_os = "android")]
     #[arg(short = 'V')]
@@ -373,6 +373,7 @@ impl Config {
         let env_remote_port = env.remote_port;
         let env_local_addr = env.local_addr;
         let env_local_port = env.local_port;
+
         let mut opt_bind_addr = None; // obfs-server only
         let mut opt_dst_addr = None; // obfs-server only
         let mut opt_timeout = None;
@@ -414,7 +415,7 @@ impl Config {
                         "mptcp" => {
                             if cfg!(target_os = "linux") {
                                 opt_mptcp = true;
-                                log::info!("enable multipath TCP");
+                                tracing::info!("enable multipath TCP");
                             }
                         }
                         "failover" => opt_failover = Some(val.to_string()),
@@ -541,8 +542,12 @@ impl Config {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        let args_mptcp = args.mptcp;
+        #[cfg(not(target_os = "linux"))]
+        let args_mptcp = false;
         let mptcp =
-            opt_mptcp || args.mptcp || file_config.as_ref().and_then(|c| c.mptcp).unwrap_or(false);
+            opt_mptcp || args_mptcp || file_config.as_ref().and_then(|c| c.mptcp).unwrap_or(false);
 
         let ipv6first = opt_ipv6first
             || args.ipv6first

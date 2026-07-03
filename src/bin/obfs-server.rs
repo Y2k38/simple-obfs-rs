@@ -70,30 +70,30 @@ async fn main() {
     let lifecycle_token = token.clone();
     tokio::spawn(async move {
         if let Err(e) = lifecycle::listen(lifecycle_token).await {
-            log::error!("Lifecycle listener exited with error: {}", e);
+            tracing::error!("Lifecycle listener exited with error: {}", e);
             std::process::exit(1);
         }
     });
 
     // step 5: wait for signals or app exit
-    log::info!("System initialization completed, entering main loop...");
+    tracing::info!("System initialization completed, entering main loop...");
 
     run(token, Arc::new(RwLock::new(config))).await;
 
-    log::info!("Program exited safely");
+    tracing::info!("Program exited safely");
 }
 
 async fn run(token: CancellationToken, config: Arc<RwLock<Config>>) {
     tokio::select! {
         _ = token.cancelled() => {
-            log::info!("Received stop signal, preparing for graceful shutdown...");
+            tracing::info!("Received stop signal, preparing for graceful shutdown...");
         }
         _ = do_run(config) => {
-            log::info!("Proxy main logic has exited.");
+            tracing::info!("Proxy main logic has exited.");
         }
     }
 
-    log::info!("Process is preparing for safe shutdown.");
+    tracing::info!("Process is preparing for safe shutdown.");
 }
 
 async fn do_run(config: Arc<RwLock<Config>>) {
@@ -107,6 +107,11 @@ async fn do_run(config: Arc<RwLock<Config>>) {
         )
     };
 
+    match &obfs {
+        Some(mode) => tracing::info!("Obfs mode: {:?}", mode),
+        None => tracing::info!("Obfs mode: none (plain TCP relay)"),
+    }
+
     let engine: Arc<dyn Obfs> =
         simple_obfs_rs::new_engine(obfs, obfs_host, obfs_uri, http_method, None);
 
@@ -115,30 +120,29 @@ async fn do_run(config: Arc<RwLock<Config>>) {
         engine: Arc::clone(&engine),
     });
 
-    let (listen_addr, listen_port, ipv6first, mptcp) = {
+    let (listen_addr, listen_port) = {
         let cfg = config.read().await;
-        (
-            cfg.listen_addr.clone(),
-            cfg.listen_port.clone(),
-            cfg.ipv6first.clone(),
-            cfg.mptcp.clone(),
-        )
+        (cfg.listen_addr.clone(), cfg.listen_port.clone())
     };
+
     for addr_str in listen_addr.iter() {
-        let listener = match create_and_bind(&addr_str, listen_port, ipv6first, mptcp).await {
+        let listener = match create_and_bind(&addr_str, listen_port, Arc::clone(&config)).await {
             Ok(l) => l,
             Err(e) => {
-                log::error!("{}", e);
+                tracing::error!("{}", e);
                 return;
             }
         };
+
+        tracing::info!("Listening on {}:{}", addr_str, listen_port);
 
         let ctx = Arc::clone(&ctx);
 
         tokio::spawn(async move {
             loop {
                 match listener.accept().await {
-                    Ok((client_stream, _)) => {
+                    Ok((client_stream, client_addr)) => {
+                        tracing::info!("Accepted incoming connection from {}", client_addr);
                         let ctx = Arc::clone(&ctx);
 
                         tokio::spawn(async move {
@@ -146,7 +150,7 @@ async fn do_run(config: Arc<RwLock<Config>>) {
                         });
                     }
                     Err(e) => {
-                        log::error!("Failed to accept incoming connection: {}", e);
+                        tracing::error!("Failed to accept incoming connection: {}", e);
                         continue;
                     }
                 }
@@ -165,7 +169,7 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
         {
             Ok(s) => s,
             Err(e) => {
-                log::error!("Failed to connect to remote: {}", e);
+                tracing::error!("Failed to connect to remote: {}", e);
                 return;
             }
         };
@@ -176,6 +180,14 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
     let (mut client_read, mut client_write) = client_stream.into_split();
     let (mut remote_read, mut remote_write) = remote_stream.into_split();
 
+    // Forward any payload that was decoded from the handshake buffer.
+    if !client_buf.is_empty() {
+        if let Err(e) = remote_write.write_all(&client_buf).await {
+            tracing::error!("Failed to forward handshake payload to remote: {}", e);
+            return;
+        }
+    }
+
     let nagle_triggered = Arc::new(AtomicBool::new(false));
     let timeout_secs = ctx.config.read().await.timeout_secs;
     let client_timeout = Duration::from_secs(timeout_secs);
@@ -185,12 +197,14 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
 
     let client_to_remote = tokio::spawn(async move {
         let mut buf = BytesMut::with_capacity(BUF_SIZE);
-        let mut state = State::new();
+        // Use the post-handshake state: decode_stage is already Stage::Continue,
+        // so decode_request passes data through without trying to strip a new header.
+        let mut state = client_state;
 
         loop {
-            match timeout(client_timeout, client_read.read(&mut buf)).await {
+            match timeout(client_timeout, client_read.read_buf(&mut buf)).await {
                 Ok(Ok(0)) => {
-                    log::info!("Client connection has been closed");
+                    tracing::debug!("Client connection has been closed");
                     break;
                 }
                 Ok(Ok(n)) => {
@@ -198,24 +212,24 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
                         .tx
                         .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
 
-                    engine.encode_request(&mut buf, &mut state);
+                    engine.decode_request(&mut buf, &mut state);
 
                     match timeout(client_timeout, remote_write.write_all(&buf)).await {
                         Ok(Ok(_)) => {}
                         Ok(Err(e)) if e.kind() == ErrorKind::Interrupted => continue,
                         Ok(Err(e)) => {
                             if e.raw_os_error() == Some(libc::ENOTCONN) {
-                                log::error!(
+                                tracing::error!(
                                     "TFO is unavailable on this platform/environment; attempting fallback..."
                                 );
                                 let mut cfg = config.write().await;
                                 cfg.fast_open = false;
                             }
-                            log::error!("Failed to write data to remote: {}", e);
+                            tracing::error!("Failed to write data to remote: {}", e);
                             break;
                         }
                         Err(_) => {
-                            log::error!("Timed out while writing data to the remote");
+                            tracing::error!("Timed out while writing data to the remote");
                             break;
                         }
                     }
@@ -223,11 +237,11 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
                     buf.clear();
                 }
                 Ok(Err(e)) => {
-                    log::error!("Failed to read data from client: {}", e);
+                    tracing::error!("Failed to read data from client: {}", e);
                     break;
                 }
                 Err(_) => {
-                    log::warn!("Timed out while reading data from client");
+                    tracing::warn!("Timed out while reading data from client");
                     break;
                 }
             }
@@ -241,9 +255,9 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
         let mut state = State::new();
 
         loop {
-            match remote_read.read(&mut buf).await {
+            match remote_read.read_buf(&mut buf).await {
                 Ok(0) => {
-                    log::info!("Remote connection has been closed");
+                    tracing::debug!("Remote connection has been closed");
                     break;
                 }
                 Ok(n) => {
@@ -251,7 +265,7 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
                         .rx
                         .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
 
-                    engine.decode_response(&mut buf, &mut state);
+                    engine.encode_response(&mut buf, &mut state);
 
                     match client_write.write_all(&buf).await {
                         Ok(_) => {}
@@ -260,14 +274,14 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
                         }
                         Err(e) => {
                             if e.raw_os_error() == Some(libc::ENOTCONN) {
-                                log::error!(
+                                tracing::error!(
                                     "TFO is unavailable on this platform/environment; attempting fallback..."
                                 );
                                 let mut cfg = config.write().await;
                                 cfg.fast_open = false;
                             }
 
-                            log::error!("Timed out while writing data to the client: {}", e);
+                            tracing::error!("Timed out while writing data to the client: {}", e);
                             break;
                         }
                     }
@@ -279,11 +293,11 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
                         let _ = remote_read.as_ref().set_nodelay(false);
 
                         nagle_triggered.store(true, Ordering::SeqCst);
-                        log::info!("Switched to Nagle mode (nodelay=false)");
+                        tracing::debug!("Switched to Nagle mode (nodelay=false)");
                     }
                 }
                 Err(e) => {
-                    log::error!("Failed to read data from remote: {}", e);
+                    tracing::error!("Failed to read data from remote: {}", e);
                     break;
                 }
             }
@@ -295,11 +309,11 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
 
     tokio::select! {
         _ = client_to_remote => {
-            log::info!("Upstream connection ended, closing connection.");
+            tracing::debug!("Upstream task finished, aborting downstream.");
             down_handle.abort();
         },
         _ = remote_to_client => {
-            log::info!("Downstream connection ended, closing connection.");
+            tracing::debug!("Downstream task finished, aborting upstream.");
             up_handle.abort();
         },
     }
@@ -330,9 +344,9 @@ async fn handshake_and_connect(
     let client_timeout = Duration::from_secs(timeout_secs);
 
     loop {
-        match timeout(current_timeout, client_stream.read(buf)).await {
+        match timeout(current_timeout, client_stream.read_buf(buf)).await {
             Ok(Ok(0)) => {
-                log::debug!("Client connection has been closed");
+                tracing::debug!("Client connection has been closed");
                 return Err(Error::from(ErrorKind::UnexpectedEof).into());
             }
             Ok(Ok(_n)) => {
@@ -364,7 +378,7 @@ async fn handshake_and_connect(
                 return Err(e.into());
             }
             Err(_) => {
-                log::warn!("Client single-read operation timed out during handshake");
+                tracing::warn!("Client single-read operation timed out during handshake");
                 return Err(Error::from(ErrorKind::TimedOut).into());
             }
         }
@@ -380,13 +394,21 @@ async fn handshake_and_connect(
     let mut host = destination_addr[0].clone();
     let mut port = destination_port;
 
-    // 如果引擎没启用，尝试用 failover 覆盖它们。没有或失败就直接不管（保持默认）
+    // If the engine is disabled (header check failed), try to override the target with the
+    // failover address. If none is configured or parsing fails, keep the default backend.
     if !engine.is_enabled(state) {
         if let Some(addr) = &failover {
             if let Ok((h, p)) = utils::parse_host_port(addr) {
+                tracing::debug!("Obfs header invalid; routing to failover {}:{}", h, p);
                 host = h;
                 port = p;
+            } else {
+                tracing::debug!(
+                    "Obfs header invalid; failover address unparseable, using default backend"
+                );
             }
+        } else {
+            tracing::debug!("Obfs header invalid; no failover configured, using default backend");
         }
     }
 
@@ -395,6 +417,7 @@ async fn handshake_and_connect(
         .parse()
         .map_err(|e| Error::new(ErrorKind::InvalidInput, e))?;
 
+    tracing::info!("Handshake complete, connecting to remote {}", remote_addr);
     let stream = create_outbound_stream(remote_addr, Arc::clone(&ctx.config), true).await?;
 
     Ok(stream)
@@ -403,9 +426,11 @@ async fn handshake_and_connect(
 async fn create_and_bind(
     host: &str,
     port: u16,
-    ipv6first: bool,
-    mptcp: bool,
+    others: Arc<RwLock<Config>>,
 ) -> Result<TcpListener, AppError> {
+    #[cfg(target_os = "linux")]
+    let mptcp = others.read().await.mptcp;
+    let ipv6first = others.read().await.ipv6first;
     let mut lookup_result = None;
 
     for i in 1..8 {
@@ -417,7 +442,7 @@ async fn create_and_bind(
             Err(e) => {
                 let wait_secs = 1 << i;
 
-                log::warn!(
+                tracing::warn!(
                     "[Retry {}/7] DNS resolution failed for {}:{}, sleeping {}s. Reason: {}",
                     i,
                     host,
@@ -444,19 +469,28 @@ async fn create_and_bind(
     };
 
     // socket
-    let mut protocol = Protocol::TCP;
+    let protocol = {
+        #[cfg(target_os = "linux")]
+        {
+            if mptcp {
+                const IPPROTO_MPTCP: i32 = 262;
+                Protocol::from(IPPROTO_MPTCP)
+            } else {
+                Protocol::TCP
+            }
+        }
 
-    #[cfg(target_os = "linux")]
-    if mptcp {
-        const IPPROTO_MPTCP: i32 = 262;
-        protocol = Protocol::from(IPPROTO_MPTCP);
-    }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Protocol::TCP
+        }
+    };
 
     let socket = Socket::new(domain, Type::STREAM, Some(protocol))
         .or_else(|e| {
             #[cfg(target_os = "linux")]
             if mptcp {
-                log::warn!(
+                tracing::warn!(
                     "Native MPTCP is not supported by the current kernel ({}), falling back to regular TCP.",
                     e
                 );

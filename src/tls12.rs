@@ -23,208 +23,208 @@ fn from_bytes<T>(buf: &[u8]) -> Option<&T> {
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ClientHello {
-    pub content_type:      u8,
-    pub version:           [u8; 2],
-    pub len:               [u8; 2],
-    pub handshake_type:    u8,
-    pub handshake_len_1:   u8,
-    pub handshake_len_2:   [u8; 2],
+    pub content_type: u8,
+    pub version: [u8; 2],
+    pub len: [u8; 2],
+    pub handshake_type: u8,
+    pub handshake_len_1: u8,
+    pub handshake_len_2: [u8; 2],
     pub handshake_version: [u8; 2],
-    pub random_unix_time:  [u8; 4],
-    pub random_bytes:      [u8; 28],
-    pub session_id_len:    u8,
-    pub session_id:        [u8; 32],
+    pub random_unix_time: [u8; 4],
+    pub random_bytes: [u8; 28],
+    pub session_id_len: u8,
+    pub session_id: [u8; 32],
     pub cipher_suites_len: [u8; 2],
-    pub cipher_suites:     [u8; 56],
-    pub comp_methods_len:  u8,
-    pub comp_methods:      [u8; 1],
-    pub ext_len:           [u8; 2],
+    pub cipher_suites: [u8; 56],
+    pub comp_methods_len: u8,
+    pub comp_methods: [u8; 1],
+    pub ext_len: [u8; 2],
 }
 
 const DEFAULT_CLIENT_HELLO: ClientHello = ClientHello {
-    content_type:      0x16,
-    version:           [0x03, 0x01],
-    len:               [0; 2],
-    handshake_type:    0x01,
-    handshake_len_1:   0,
-    handshake_len_2:   [0; 2],
+    content_type: 0x16,
+    version: [0x03, 0x01],
+    len: [0; 2],
+    handshake_type: 0x01,
+    handshake_len_1: 0,
+    handshake_len_2: [0; 2],
     handshake_version: [0x03, 0x03],
-    random_unix_time:  [0; 4],
-    random_bytes:      [0; 28],
-    session_id_len:    32,
-    session_id:        [0; 32],
+    random_unix_time: [0; 4],
+    random_bytes: [0; 28],
+    session_id_len: 32,
+    session_id: [0; 32],
     cipher_suites_len: [0x00, 0x38], // 56
-    cipher_suites:     [
+    cipher_suites: [
         0xc0, 0x2c, 0xc0, 0x30, 0x00, 0x9f, 0xcc, 0xa9, 0xcc, 0xa8, 0xcc, 0xaa, 0xc0, 0x2b, 0xc0,
         0x2f, 0x00, 0x9e, 0xc0, 0x24, 0xc0, 0x28, 0x00, 0x6b, 0xc0, 0x23, 0xc0, 0x27, 0x00, 0x67,
         0xc0, 0x0a, 0xc0, 0x14, 0x00, 0x39, 0xc0, 0x09, 0xc0, 0x13, 0x00, 0x33, 0x00, 0x9d, 0x00,
         0x9c, 0x00, 0x3d, 0x00, 0x3c, 0x00, 0x35, 0x00, 0x2f, 0x00, 0xff,
     ],
-    comp_methods_len:  1,
-    comp_methods:      [0],
-    ext_len:           [0; 2],
+    comp_methods_len: 1,
+    comp_methods: [0],
+    ext_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExtServerName {
-    pub ext_type:             [u8; 2],
-    pub ext_len:              [u8; 2],
+    pub ext_type: [u8; 2],
+    pub ext_len: [u8; 2],
     pub server_name_list_len: [u8; 2],
-    pub server_name_type:     u8,
-    pub server_name_len:      [u8; 2],
+    pub server_name_type: u8,
+    pub server_name_len: [u8; 2],
     // followed by: server_name[server_name_len]
 }
 
 const DEFAULT_EXT_SERVER_NAME: ExtServerName = ExtServerName {
-    ext_type:             [0x00, 0x00],
-    ext_len:              [0; 2],
+    ext_type: [0x00, 0x00],
+    ext_len: [0; 2],
     server_name_list_len: [0; 2],
-    server_name_type:     0x00,
-    server_name_len:      [0; 2],
+    server_name_type: 0x00,
+    server_name_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExtSessionTicket {
-    pub session_ticket_type:    [u8; 2],
+    pub session_ticket_type: [u8; 2],
     pub session_ticket_ext_len: [u8; 2],
     // followed by: session_ticket[session_ticket_ext_len]
 }
 
 const DEFAULT_EXT_SESSION_TICKET: ExtSessionTicket = ExtSessionTicket {
-    session_ticket_type:    [0x00, 0x23],
+    session_ticket_type: [0x00, 0x23],
     session_ticket_ext_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExtOthers {
-    pub ec_point_formats_ext_type:      [u8; 2],
-    pub ec_point_formats_ext_len:       [u8; 2],
-    pub ec_point_formats_len:           u8,
-    pub ec_point_formats:               [u8; 3],
-    pub elliptic_curves_type:           [u8; 2],
-    pub elliptic_curves_ext_len:        [u8; 2],
-    pub elliptic_curves_len:            [u8; 2],
-    pub elliptic_curves:                [u8; 8],
-    pub sig_algos_type:                 [u8; 2],
-    pub sig_algos_ext_len:              [u8; 2],
-    pub sig_algos_len:                  [u8; 2],
-    pub sig_algos:                      [u8; 30],
-    pub encrypt_then_mac_type:          [u8; 2],
-    pub encrypt_then_mac_ext_len:       [u8; 2],
-    pub extended_master_secret_type:    [u8; 2],
+    pub ec_point_formats_ext_type: [u8; 2],
+    pub ec_point_formats_ext_len: [u8; 2],
+    pub ec_point_formats_len: u8,
+    pub ec_point_formats: [u8; 3],
+    pub elliptic_curves_type: [u8; 2],
+    pub elliptic_curves_ext_len: [u8; 2],
+    pub elliptic_curves_len: [u8; 2],
+    pub elliptic_curves: [u8; 8],
+    pub sig_algos_type: [u8; 2],
+    pub sig_algos_ext_len: [u8; 2],
+    pub sig_algos_len: [u8; 2],
+    pub sig_algos: [u8; 30],
+    pub encrypt_then_mac_type: [u8; 2],
+    pub encrypt_then_mac_ext_len: [u8; 2],
+    pub extended_master_secret_type: [u8; 2],
     pub extended_master_secret_ext_len: [u8; 2],
 }
 
 const DEFAULT_EXT_OTHERS: ExtOthers = ExtOthers {
-    ec_point_formats_ext_type:      [0x00, 0x0b],
-    ec_point_formats_ext_len:       [0x00, 0x04],
-    ec_point_formats_len:           3,
-    ec_point_formats:               [0x01, 0x02, 0x03],
-    elliptic_curves_type:           [0x00, 0x0a],
-    elliptic_curves_ext_len:        [0x00, 0x0a],
-    elliptic_curves_len:            [0x00, 0x08],
-    elliptic_curves:                [0x00, 0x1d, 0x00, 0x17, 0x00, 0x19, 0x00, 0x18],
-    sig_algos_type:                 [0x00, 0x0d],
-    sig_algos_ext_len:              [0x00, 0x20],
-    sig_algos_len:                  [0x00, 0x1e],
-    sig_algos:                      [
+    ec_point_formats_ext_type: [0x00, 0x0b],
+    ec_point_formats_ext_len: [0x00, 0x04],
+    ec_point_formats_len: 3,
+    ec_point_formats: [0x01, 0x02, 0x03],
+    elliptic_curves_type: [0x00, 0x0a],
+    elliptic_curves_ext_len: [0x00, 0x0a],
+    elliptic_curves_len: [0x00, 0x08],
+    elliptic_curves: [0x00, 0x1d, 0x00, 0x17, 0x00, 0x19, 0x00, 0x18],
+    sig_algos_type: [0x00, 0x0d],
+    sig_algos_ext_len: [0x00, 0x20],
+    sig_algos_len: [0x00, 0x1e],
+    sig_algos: [
         0x06, 0x01, 0x06, 0x02, 0x06, 0x03, // ECDSA
         0x05, 0x01, 0x05, 0x02, 0x05, 0x03, // Ed25519 / RSA
         0x04, 0x01, 0x04, 0x02, 0x04, 0x03, // Others
         0x03, 0x01, 0x03, 0x02, 0x03, 0x03, 0x02, 0x01, 0x02, 0x02, 0x02, 0x03, // Last line
     ],
-    encrypt_then_mac_type:          [0x00, 0x16],
-    encrypt_then_mac_ext_len:       [0; 2],
-    extended_master_secret_type:    [0x00, 0x17],
+    encrypt_then_mac_type: [0x00, 0x16],
+    encrypt_then_mac_ext_len: [0; 2],
+    extended_master_secret_type: [0x00, 0x17],
     extended_master_secret_ext_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ServerHello {
-    pub content_type:                   u8,
-    pub version:                        [u8; 2],
-    pub len:                            [u8; 2],
-    pub handshake_type:                 u8,
-    pub handshake_len_1:                u8,
-    pub handshake_len_2:                [u8; 2],
-    pub handshake_version:              [u8; 2],
-    pub random_unix_time:               [u8; 4],
-    pub random_bytes:                   [u8; 28],
-    pub session_id_len:                 u8,
-    pub session_id:                     [u8; 32],
-    pub cipher_suite:                   [u8; 2],
-    pub comp_method:                    u8,
-    pub ext_len:                        [u8; 2],
-    pub ext_renego_info_type:           [u8; 2],
-    pub ext_renego_info_ext_len:        [u8; 2],
-    pub ext_renego_info_len:            u8,
-    pub extended_master_secret_type:    [u8; 2],
+    pub content_type: u8,
+    pub version: [u8; 2],
+    pub len: [u8; 2],
+    pub handshake_type: u8,
+    pub handshake_len_1: u8,
+    pub handshake_len_2: [u8; 2],
+    pub handshake_version: [u8; 2],
+    pub random_unix_time: [u8; 4],
+    pub random_bytes: [u8; 28],
+    pub session_id_len: u8,
+    pub session_id: [u8; 32],
+    pub cipher_suite: [u8; 2],
+    pub comp_method: u8,
+    pub ext_len: [u8; 2],
+    pub ext_renego_info_type: [u8; 2],
+    pub ext_renego_info_ext_len: [u8; 2],
+    pub ext_renego_info_len: u8,
+    pub extended_master_secret_type: [u8; 2],
     pub extended_master_secret_ext_len: [u8; 2],
-    pub ec_point_formats_ext_type:      [u8; 2],
-    pub ec_point_formats_ext_len:       [u8; 2],
-    pub ec_point_formats_len:           u8,
-    pub ec_point_formats:               [u8; 1],
+    pub ec_point_formats_ext_type: [u8; 2],
+    pub ec_point_formats_ext_len: [u8; 2],
+    pub ec_point_formats_len: u8,
+    pub ec_point_formats: [u8; 1],
 }
 
 const DEFAULT_SERVER_HELLO: ServerHello = ServerHello {
-    content_type:                   0x16,
-    version:                        [0x03, 0x01],
-    len:                            [0x39, 0x31], // 91
-    handshake_type:                 0x02,
-    handshake_len_1:                0,
-    handshake_len_2:                [0x38, 0x37], // 87
-    handshake_version:              [0x03, 0x03],
-    random_unix_time:               [0; 4],
-    random_bytes:                   [0; 28],
-    session_id_len:                 32,
-    session_id:                     [0; 32],
-    cipher_suite:                   [0xcc, 0xa8],
-    comp_method:                    0,
-    ext_len:                        [0; 2],
-    ext_renego_info_type:           [0xff, 0x01],
-    ext_renego_info_ext_len:        [0x00, 0x01],
-    ext_renego_info_len:            0,
-    extended_master_secret_type:    [0x00, 0x17],
+    content_type: 0x16,
+    version: [0x03, 0x01],
+    len: [0x39, 0x31], // 91
+    handshake_type: 0x02,
+    handshake_len_1: 0,
+    handshake_len_2: [0x38, 0x37], // 87
+    handshake_version: [0x03, 0x03],
+    random_unix_time: [0; 4],
+    random_bytes: [0; 28],
+    session_id_len: 32,
+    session_id: [0; 32],
+    cipher_suite: [0xcc, 0xa8],
+    comp_method: 0,
+    ext_len: [0; 2],
+    ext_renego_info_type: [0xff, 0x01],
+    ext_renego_info_ext_len: [0x00, 0x01],
+    ext_renego_info_len: 0,
+    extended_master_secret_type: [0x00, 0x17],
     extended_master_secret_ext_len: [0; 2],
-    ec_point_formats_ext_type:      [0x00, 0x0b],
-    ec_point_formats_ext_len:       [0x00, 0x02],
-    ec_point_formats_len:           1,
-    ec_point_formats:               [0x00],
+    ec_point_formats_ext_type: [0x00, 0x0b],
+    ec_point_formats_ext_len: [0x00, 0x02],
+    ec_point_formats_len: 1,
+    ec_point_formats: [0x00],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ChangeCipherSpec {
     pub content_type: u8,
-    pub version:      [u8; 2],
-    pub len:          [u8; 2],
-    pub msg:          u8,
+    pub version: [u8; 2],
+    pub len: [u8; 2],
+    pub msg: u8,
 }
 
 const DEFAULT_CHANGE_CIPHER_SPEC: ChangeCipherSpec = ChangeCipherSpec {
     content_type: 0x14,
-    version:      [0x03, 0x03],
-    len:          [0x00, 0x01],
-    msg:          0x01,
+    version: [0x03, 0x03],
+    len: [0x00, 0x01],
+    msg: 0x01,
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct EncryptedHandshake {
     pub content_type: u8,
-    pub version:      [u8; 2],
-    pub len:          [u8; 2],
+    pub version: [u8; 2],
+    pub len: [u8; 2],
     // followed by: msg[len]
 }
 
 const DEFAULT_ENCRYPTED_HANDSHAKE: EncryptedHandshake = EncryptedHandshake {
     content_type: 0x16,
-    version:      [0x03, 0x03],
-    len:          [0; 2],
+    version: [0x03, 0x03],
+    len: [0; 2],
 };
 
 const TLS_DATA_HEADER: [u8; 3] = [0x17, 0x03, 0x03];

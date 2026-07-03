@@ -8,6 +8,14 @@ fn get_ppid() -> u32 {
 }
 
 pub async fn listen(token: CancellationToken) -> Result<(), AppError> {
+    // Ignore SIGPIPE on all Unix platforms. On Linux tokio uses MSG_NOSIGNAL for
+    // async send calls, but SIGPIPE can still be raised by raw socket2 operations
+    // and on macOS/BSD where MSG_NOSIGNAL is unavailable.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
+
     #[cfg(unix)]
     let (mut sigterm, mut sigusr1, mut ticker, last_ppid) = {
         use tokio::signal::unix::{SignalKind, signal};
@@ -29,15 +37,15 @@ pub async fn listen(token: CancellationToken) -> Result<(), AppError> {
         {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {
-                    log::info!("Received Ctrl+C, preparing to shut down...");
+                    tracing::info!("Received Ctrl+C, preparing to shut down...");
                 }
 
                 _ = sigterm.recv() => {
-                    log::info!("Received SIGTERM, preparing to shut down...");
+                    tracing::info!("Received SIGTERM, preparing to shut down...");
                 }
 
                 _ = sigusr1.recv() => {
-                    log::info!("Received SIGUSR1, initiating hot reload...");
+                    tracing::info!("Received SIGUSR1, preparing to shut down...");
                 }
 
                 _ = ticker.tick() => {
@@ -46,7 +54,7 @@ pub async fn listen(token: CancellationToken) -> Result<(), AppError> {
                         continue;
                     }
 
-                    log::warn!(
+                    tracing::warn!(
                         "Parent process termination detected (PPID changed from {} to {}). Initiating emergency self-shutdown...",
                         last_ppid,
                         cur_ppid
@@ -62,10 +70,10 @@ pub async fn listen(token: CancellationToken) -> Result<(), AppError> {
         {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {
-                    log::info!("Received Ctrl+C, preparing to shut down...");
+                    tracing::info!("Received Ctrl+C, preparing to shut down...");
                 }
                 _ = win_term.recv() => {
-                    log::info!("Console session closed, preparing to shut down...");
+                    tracing::info!("Console session closed, preparing to shut down...");
                 }
             }
 

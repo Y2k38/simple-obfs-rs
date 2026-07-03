@@ -9,10 +9,10 @@ use crate::obfs::{Obfs, Result, Stage, State};
 
 #[derive(Debug)]
 pub struct Http {
-    host:   String,
-    uri:    String,
+    host: String,
+    uri: String,
     method: String,
-    port:   u16,
+    port: u16,
 }
 
 impl Http {
