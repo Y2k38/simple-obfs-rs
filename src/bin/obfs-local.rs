@@ -34,21 +34,6 @@ async fn main() {
     let config = Config::initialize_or_exit(false);
 
     // step 2: setup process: daemonize, limit resources, switch user
-    if let Some(pid_path) = config.pid_path.clone() {
-        if let Err(e) = utils::daemonize(&pid_path) {
-            eprintln!("{}", e);
-            std::process::exit(1);
-        }
-    }
-
-    match utils::init_nofile(config.nofile) {
-        Ok(()) => {}
-        Err(e) => {
-            eprintln!("Failed to raise NOFILE limit: {}", e);
-            std::process::exit(1);
-        }
-    }
-
     if let Some(user) = config.user.clone() {
         if let Err(e) = utils::switch_user(&user) {
             eprintln!("Failed to switch user: {}", e);
@@ -57,7 +42,7 @@ async fn main() {
     }
 
     // step 3: init logger
-    if let Err(e) = simple_obfs_rs::log::init(config.verbose, config.pid_path.is_some()) {
+    if let Err(e) = simple_obfs_rs::log::init(config.verbose) {
         eprintln!("Failed to initialize logging system: {}", e);
         std::process::exit(1);
     }
@@ -95,14 +80,14 @@ async fn run(token: CancellationToken, config: Arc<RwLock<Config>>) {
 }
 
 async fn do_run(config: Arc<RwLock<Config>>) {
-    let (obfs, obfs_host, obfs_uri, http_method, destination_port, ipv6first) = {
+    let (obfs, obfs_host, obfs_uri, http_method, dst_port, ipv6first) = {
         let cfg = config.read().await;
         (
             cfg.obfs.clone(),
             cfg.obfs_host.clone(),
             cfg.obfs_uri.clone(),
             cfg.http_method.clone(),
-            cfg.destination_port.clone(),
+            cfg.dst_port.clone(),
             cfg.ipv6first,
         )
     };
@@ -112,13 +97,8 @@ async fn do_run(config: Arc<RwLock<Config>>) {
         None => tracing::info!("Obfs mode: none (plain TCP relay)"),
     }
 
-    let engine: Arc<dyn Obfs> = simple_obfs_rs::new_engine(
-        obfs,
-        obfs_host,
-        obfs_uri,
-        http_method,
-        Some(destination_port),
-    );
+    let engine: Arc<dyn Obfs> =
+        simple_obfs_rs::new_engine(obfs, obfs_host, obfs_uri, http_method, Some(dst_port));
 
     let ctx = Arc::new(Context {
         config: Arc::clone(&config),
@@ -192,17 +172,13 @@ async fn handle_accept(ctx: Arc<Context>, client_stream: TcpStream) {
     ctx.engine.encode_request(&mut first_buf, &mut state);
 
     // Step 2: Now that we have data, resolve and connect to remote.
-    let (destination_addr, destination_port, ipv6first) = {
+    let (dst_addr, dst_port, ipv6first) = {
         let cfg = ctx.config.read().await;
-        (
-            cfg.destination_addr.clone(),
-            cfg.destination_port,
-            cfg.ipv6first.clone(),
-        )
+        (cfg.dst_addr.clone(), cfg.dst_port, cfg.ipv6first.clone())
     };
-    let mut resolved_addrs = Vec::with_capacity(destination_addr.len());
-    for addr in &destination_addr {
-        match utils::get_sockaddr(addr, destination_port, ipv6first).await {
+    let mut resolved_addrs = Vec::with_capacity(dst_addr.len());
+    for addr in &dst_addr {
+        match utils::get_sockaddr(addr, dst_port, ipv6first).await {
             Ok(a) => resolved_addrs.push(a),
             Err(e) => {
                 tracing::error!("Failed to resolve address '{}': {}", addr, e);

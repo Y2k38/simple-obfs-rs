@@ -16,6 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::RwLock;
+use tokio::task::JoinSet;
 use tokio::time::{Duration, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
@@ -36,21 +37,6 @@ async fn main() {
     let config = Config::initialize_or_exit(true);
 
     // step 2: setup process: daemonize, limit resources, switch user
-    if let Some(pid_path) = config.pid_path.clone() {
-        if let Err(e) = utils::daemonize(&pid_path) {
-            eprintln!("{}", e);
-            std::process::exit(1);
-        }
-    }
-
-    match utils::init_nofile(config.nofile) {
-        Ok(()) => {}
-        Err(e) => {
-            eprintln!("Failed to raise NOFILE limit: {}", e);
-            std::process::exit(1);
-        }
-    }
-
     if let Some(user) = config.user.clone() {
         if let Err(e) = utils::switch_user(&user) {
             eprintln!("Failed to switch user: {}", e);
@@ -59,7 +45,7 @@ async fn main() {
     }
 
     // step 3: init logger
-    if let Err(e) = simple_obfs_rs::log::init(config.verbose, config.pid_path.is_some()) {
+    if let Err(e) = simple_obfs_rs::log::init(config.verbose) {
         eprintln!("Failed to initialize logging system: {}", e);
         std::process::exit(1);
     }
@@ -125,6 +111,7 @@ async fn do_run(config: Arc<RwLock<Config>>) {
         (cfg.listen_addr.clone(), cfg.listen_port.clone())
     };
 
+    let mut listeners_set = JoinSet::new();
     for addr_str in listen_addr.iter() {
         let listener = match create_and_bind(&addr_str, listen_port, Arc::clone(&config)).await {
             Ok(l) => l,
@@ -138,7 +125,7 @@ async fn do_run(config: Arc<RwLock<Config>>) {
 
         let ctx = Arc::clone(&ctx);
 
-        tokio::spawn(async move {
+        listeners_set.spawn(async move {
             loop {
                 match listener.accept().await {
                     Ok((client_stream, client_addr)) => {
@@ -156,6 +143,16 @@ async fn do_run(config: Arc<RwLock<Config>>) {
                 }
             }
         });
+    }
+
+    if listeners_set.is_empty() {
+        tracing::error!("All listen addresses failed to bind. Exiting do_run.");
+        return;
+    }
+
+    while let Some(res) = listeners_set.join_next().await {
+        let Err(e) = res;
+        tracing::error!("A listener task panicked: {:?}", e);
     }
 }
 
@@ -325,11 +322,11 @@ async fn handshake_and_connect(
     state: &mut State,
     buf: &mut BytesMut,
 ) -> Result<TcpStream, AppError> {
-    let (destination_addr, destination_port, timeout_secs, reverse_proxy, failover) = {
+    let (dst_addr, dst_port, timeout_secs, reverse_proxy, failover) = {
         let cfg = ctx.config.read().await;
         (
-            cfg.destination_addr.clone(),
-            cfg.destination_port,
+            cfg.dst_addr.clone(),
+            cfg.dst_port,
             cfg.timeout_secs,
             cfg.reverse_proxy,
             cfg.failover.clone(),
@@ -391,8 +388,8 @@ async fn handshake_and_connect(
     }
 
     // handshake
-    let mut host = destination_addr[0].clone();
-    let mut port = destination_port;
+    let mut host = dst_addr[0].clone();
+    let mut port = dst_port;
 
     // If the engine is disabled (header check failed), try to override the target with the
     // failover address. If none is configured or parsing fails, keep the default backend.

@@ -1,4 +1,3 @@
-pub mod android;
 pub mod config;
 pub mod error;
 pub mod http;
@@ -11,10 +10,15 @@ pub mod utils;
 
 use std::sync::Arc;
 
-use crate::config::ObfsMode;
 use crate::http::Http;
 use crate::obfs::{Dummy, Obfs};
 use crate::tls12::Tls;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObfsMode {
+    Http,
+    Tls12,
+}
 
 pub fn new_engine(
     obfs: Option<ObfsMode>,

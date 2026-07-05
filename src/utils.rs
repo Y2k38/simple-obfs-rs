@@ -41,48 +41,6 @@ pub fn parse_host_port(input: &str) -> Result<(String, u16), String> {
     Err(format!("Invalid address format: {}", input))
 }
 
-pub fn daemonize(pid_path: &str) -> Result<(), AppError> {
-    #[cfg(unix)]
-    {
-        use daemonize::Daemonize;
-
-        let stdout_file = std::fs::File::create("/dev/null")
-            .map_err(|e| AppError::StartupFailed("stdout redirection setup", e.to_string()))?;
-
-        let stderr_file = std::fs::File::create("/dev/null")
-            .map_err(|e| AppError::StartupFailed("stderr redirection setup", e.to_string()))?;
-
-        Daemonize::new()
-            .pid_file(pid_path)
-            .working_directory("/")
-            .umask(0)
-            .stdout(stdout_file)
-            .stderr(stderr_file)
-            .start()
-            .map_err(|e| AppError::StartupFailed("fork execution", e.to_string()))?;
-    }
-
-    Ok(())
-}
-
-#[cfg(unix)]
-pub fn init_nofile(nofile: u64) -> Result<(), AppError> {
-    if nofile > 1024 {
-        if let Err(e) = rlimit::increase_nofile_limit(nofile) {
-            return Err(AppError::StartupFailed(
-                "increase nofile limit",
-                e.to_string(),
-            ));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub fn init_nofile(_nofile: u64) -> Result<(), AppError> {
-    Ok(())
-}
-
 pub fn switch_user(username: &str) -> Result<(), AppError> {
     let user = User::from_name(username)
         .map_err(|e| AppError::StartupFailed("user lookup", e.to_string()))?

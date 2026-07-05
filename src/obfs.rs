@@ -51,8 +51,8 @@ impl Obfs for Dummy {
 pub struct State {
     pub encode_stage: Stage,
     pub decode_stage: Stage,
-    pub buffer: BytesMut,
-    pub frame: Frame, // TLS only
+    pub buffer:       BytesMut,
+    pub frame:        Frame, // TLS only
 }
 
 impl Default for State {
@@ -60,8 +60,8 @@ impl Default for State {
         Self {
             encode_stage: Stage::Disable,
             decode_stage: Stage::Disable,
-            buffer: BytesMut::with_capacity(2048),
-            frame: Frame {
+            buffer:       BytesMut::with_capacity(2048),
+            frame:        Frame {
                 idx: 0,
                 len: 0,
                 buf: [0; 2],
@@ -75,8 +75,8 @@ impl State {
         Self {
             encode_stage: Stage::Initial,
             decode_stage: Stage::Initial,
-            buffer: BytesMut::with_capacity(2048),
-            frame: Frame {
+            buffer:       BytesMut::with_capacity(2048),
+            frame:        Frame {
                 idx: 0,
                 len: 0,
                 buf: [0; 2],
