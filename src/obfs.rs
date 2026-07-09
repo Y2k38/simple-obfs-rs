@@ -1,6 +1,7 @@
 use bytes::{Bytes, BytesMut};
 
 pub trait Obfs: Send + Sync {
+    fn name(&self) -> &str;
     fn encode_request(&self, buf: &mut BytesMut, state: &mut State);
     fn encode_response(&self, buf: &mut BytesMut, state: &mut State);
 
@@ -10,7 +11,7 @@ pub trait Obfs: Send + Sync {
     fn check_header(&self, data: &Bytes) -> Result;
     fn disable(&self, state: &mut State);
     fn is_enabled(&self, state: &mut State) -> bool;
-    fn send_empty(&self) -> bool;
+    fn allows_empty_body(&self) -> bool;
 }
 
 pub struct Dummy {}
@@ -22,7 +23,12 @@ impl Dummy {
 }
 
 impl Obfs for Dummy {
+    fn name(&self) -> &str {
+        "dummy"
+    }
+
     fn encode_request(&self, _buf: &mut BytesMut, _state: &mut State) {}
+
     fn encode_response(&self, _buf: &mut BytesMut, _state: &mut State) {}
 
     fn decode_request(&self, _buf: &mut BytesMut, _state: &mut State) -> Result {
@@ -35,33 +41,33 @@ impl Obfs for Dummy {
     fn check_header(&self, _data: &Bytes) -> Result {
         Result::Okay
     }
-    fn disable(&self, state: &mut State) {
-        state.encode_stage = Stage::Disable;
-        state.decode_stage = Stage::Disable;
+
+    fn disable(&self, _: &mut State) {}
+
+    fn is_enabled(&self, _: &mut State) -> bool {
+        false
     }
-    fn is_enabled(&self, state: &mut State) -> bool {
-        state.encode_stage != Stage::Disable && state.decode_stage != Stage::Disable
-    }
-    fn send_empty(&self) -> bool {
+
+    fn allows_empty_body(&self) -> bool {
         true
     }
 }
 
 #[derive(Debug)]
 pub struct State {
-    pub encode_stage: Stage,
-    pub decode_stage: Stage,
-    pub buffer:       BytesMut,
-    pub frame:        Frame, // TLS only
+    pub enc_stage: Stage,
+    pub dec_stage: Stage,
+    pub buffer: BytesMut,
+    pub frame: Frame, // TLS only
 }
 
 impl Default for State {
     fn default() -> Self {
         Self {
-            encode_stage: Stage::Disable,
-            decode_stage: Stage::Disable,
-            buffer:       BytesMut::with_capacity(2048),
-            frame:        Frame {
+            enc_stage: Stage::Disable,
+            dec_stage: Stage::Disable,
+            buffer: BytesMut::with_capacity(2048),
+            frame: Frame {
                 idx: 0,
                 len: 0,
                 buf: [0; 2],
@@ -73,10 +79,10 @@ impl Default for State {
 impl State {
     pub fn new() -> Self {
         Self {
-            encode_stage: Stage::Initial,
-            decode_stage: Stage::Initial,
-            buffer:       BytesMut::with_capacity(2048),
-            frame:        Frame {
+            enc_stage: Stage::Initial,
+            dec_stage: Stage::Initial,
+            buffer: BytesMut::with_capacity(2048),
+            frame: Frame {
                 idx: 0,
                 len: 0,
                 buf: [0; 2],

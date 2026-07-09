@@ -9,10 +9,10 @@ use crate::obfs::{Obfs, Result, Stage, State};
 
 #[derive(Debug)]
 pub struct Http {
-    host:   String,
-    uri:    String,
+    host: String,
+    uri: String,
     method: String,
-    port:   u16,
+    port: u16,
 }
 
 impl Http {
@@ -26,13 +26,13 @@ impl Http {
     }
 
     fn discard_header(&self, buf: &mut BytesMut, state: &mut State) -> Result {
-        if state.decode_stage != Stage::Initial {
+        if state.dec_stage != Stage::Initial {
             return Result::Okay;
         }
 
         if let Some(pos) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
             let _ = buf.split_to(pos + 4);
-            state.decode_stage = Stage::Continue;
+            state.dec_stage = Stage::Continue;
             return Result::Okay;
         }
 
@@ -41,12 +41,16 @@ impl Http {
 }
 
 impl Obfs for Http {
+    fn name(&self) -> &str {
+        "http"
+    }
+
     fn encode_request(&self, buf: &mut BytesMut, state: &mut State) {
-        if state.encode_stage != Stage::Initial {
+        if state.enc_stage != Stage::Initial {
             return;
         }
 
-        state.encode_stage = Stage::Continue;
+        state.enc_stage = Stage::Continue;
 
         let method = &self.method;
         let uri = &self.uri;
@@ -85,11 +89,11 @@ Content-Length: {content_length}\r\n\
     }
 
     fn encode_response(&self, buf: &mut BytesMut, state: &mut State) {
-        if state.encode_stage != Stage::Initial {
+        if state.enc_stage != Stage::Initial {
             return;
         }
 
-        state.encode_stage = Stage::Continue;
+        state.enc_stage = Stage::Continue;
 
         let server_major: u8 = (rand::random::<u8>() % 11) as u8;
         let server_minor: u8 = (rand::random::<u8>() % 12) as u8;
@@ -139,7 +143,7 @@ Sec-WebSocket-Accept: {ws_accept}\r\n\
         }
 
         if firstline_end < 9
-            || !data[(firstline_end - 8)..firstline_end].eq_ignore_ascii_case(b"HTTP/1.1")
+            || !data[(firstline_end - 9)..(firstline_end - 1)].eq_ignore_ascii_case(b"HTTP/1.1")
         {
             return Result::Error("Invalid HTTP version".to_string());
         }
@@ -214,15 +218,15 @@ Sec-WebSocket-Accept: {ws_accept}\r\n\
     }
 
     fn disable(&self, state: &mut State) {
-        state.encode_stage = Stage::Disable;
-        state.decode_stage = Stage::Disable;
+        state.enc_stage = Stage::Disable;
+        state.dec_stage = Stage::Disable;
     }
 
     fn is_enabled(&self, state: &mut State) -> bool {
-        state.encode_stage != Stage::Disable && state.decode_stage != Stage::Disable
+        state.enc_stage != Stage::Disable && state.dec_stage != Stage::Disable
     }
 
-    fn send_empty(&self) -> bool {
+    fn allows_empty_body(&self) -> bool {
         true
     }
 }

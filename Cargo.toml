@@ -7,7 +7,6 @@ edition = "2024"
 launchd = []
 
 [dependencies]
-arc-swap = "1.9.1"
 base64 = "0.22.1"
 bytes = "1.11.1"
 httpdate = "1.0.3"

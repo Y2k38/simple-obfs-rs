@@ -2,9 +2,6 @@ use crate::ObfsMode;
 use crate::error::ConfigError;
 use crate::utils::{self, TfoSupport};
 
-const MAX_REMOTE_NUM: usize = 10;
-const DEFAULT_TIMEOUT_SECS: u64 = 600;
-
 #[derive(Debug)]
 pub struct Config {
     // COMMON FIELDS (Used by both obfs-local and obfs-server)
@@ -115,6 +112,9 @@ impl Config {
     }
 
     fn resolve_config(is_server: bool) -> Result<Self, ConfigError> {
+        const MAX_REMOTE_NUM: usize = 10;
+
+        // env
         let env_remote_addrs = std::env::var("SS_REMOTE_HOST").ok().clone().map(|v| {
             v.split('|')
                 .take(MAX_REMOTE_NUM)
@@ -202,11 +202,11 @@ impl Config {
         // obfs-server
         let (listen_addr, listen_port, dst_addr, dst_port) = if is_server {
             let dst_addr_str = opt_dst_addr;
-
             let dst_host_port = dst_addr_str.and_then(|s| utils::parse_host_port(&s).ok());
 
             let mut final_host = env_local_addr.clone();
             let mut final_port = env_local_port;
+
             if let Some((host, p)) = dst_host_port {
                 final_host = Some(host);
                 final_port = Some(p);
@@ -253,7 +253,7 @@ impl Config {
             dst_addr,
             dst_port,
             bind_addr,
-            timeout_secs: timeout.unwrap_or(DEFAULT_TIMEOUT_SECS),
+            timeout_secs: timeout.unwrap_or(600),
             user,
             obfs,
             obfs_host,

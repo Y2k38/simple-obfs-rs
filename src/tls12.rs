@@ -23,210 +23,257 @@ fn from_bytes<T>(buf: &[u8]) -> Option<&T> {
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ClientHello {
-    pub content_type:      u8,
-    pub version:           [u8; 2],
-    pub len:               [u8; 2],
-    pub handshake_type:    u8,
-    pub handshake_len_1:   u8,
-    pub handshake_len_2:   [u8; 2],
+    pub content_type: u8,
+    pub version: [u8; 2],
+    pub len: [u8; 2],
+    pub handshake_type: u8,
+    pub handshake_len_1: u8,
+    pub handshake_len_2: [u8; 2],
     pub handshake_version: [u8; 2],
-    pub random_unix_time:  [u8; 4],
-    pub random_bytes:      [u8; 28],
-    pub session_id_len:    u8,
-    pub session_id:        [u8; 32],
+    pub random_unix_time: [u8; 4],
+    pub random_bytes: [u8; 28],
+    pub session_id_len: u8,
+    pub session_id: [u8; 32],
     pub cipher_suites_len: [u8; 2],
-    pub cipher_suites:     [u8; 56],
-    pub comp_methods_len:  u8,
-    pub comp_methods:      [u8; 1],
-    pub ext_len:           [u8; 2],
+    pub cipher_suites: [u8; 56],
+    pub comp_methods_len: u8,
+    pub comp_methods: [u8; 1],
+    pub ext_len: [u8; 2],
 }
 
 const DEFAULT_CLIENT_HELLO: ClientHello = ClientHello {
-    content_type:      0x16,
-    version:           [0x03, 0x01],
-    len:               [0; 2],
-    handshake_type:    0x01,
-    handshake_len_1:   0,
-    handshake_len_2:   [0; 2],
+    content_type: 0x16,
+    version: [0x03, 0x01],
+    len: [0; 2],
+    handshake_type: 0x01,
+    handshake_len_1: 0,
+    handshake_len_2: [0; 2],
     handshake_version: [0x03, 0x03],
-    random_unix_time:  [0; 4],
-    random_bytes:      [0; 28],
-    session_id_len:    32,
-    session_id:        [0; 32],
-    cipher_suites_len: [0x00, 0x38], // 56
-    cipher_suites:     [
-        0xc0, 0x2c, 0xc0, 0x30, 0x00, 0x9f, 0xcc, 0xa9, 0xcc, 0xa8, 0xcc, 0xaa, 0xc0, 0x2b, 0xc0,
-        0x2f, 0x00, 0x9e, 0xc0, 0x24, 0xc0, 0x28, 0x00, 0x6b, 0xc0, 0x23, 0xc0, 0x27, 0x00, 0x67,
-        0xc0, 0x0a, 0xc0, 0x14, 0x00, 0x39, 0xc0, 0x09, 0xc0, 0x13, 0x00, 0x33, 0x00, 0x9d, 0x00,
-        0x9c, 0x00, 0x3d, 0x00, 0x3c, 0x00, 0x35, 0x00, 0x2f, 0x00, 0xff,
+    random_unix_time: [0; 4],
+    random_bytes: [0; 28],
+    session_id_len: 0x20, // 32
+    session_id: [0; 32],
+    cipher_suites_len: [0x00, 0x38], // 56 => 56/2=28
+    cipher_suites: [
+        0xc0, 0x2c, // TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+        0xc0, 0x30, // TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+        0x00, 0x9f, // TLS_DHE_RSA_WITH_AES_256_GCM_SHA384
+        0xcc, 0xa9, // TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+        0xcc, 0xa8, // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+        0xcc, 0xaa, // TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+        0xc0, 0x2b, // TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+        0xc0, 0x2f, // TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        0x00, 0x9e, // TLS_DHE_RSA_WITH_AES_128_GCM_SHA256
+        0xc0, 0x24, // TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384
+        0xc0, 0x28, // TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
+        0x00, 0x6b, // TLS_DHE_RSA_WITH_AES_256_CBC_SHA256
+        0xc0, 0x23, // TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256
+        0xc0, 0x27, // TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+        0x00, 0x67, // TLS_DHE_RSA_WITH_AES_128_CBC_SHA256
+        0xc0, 0x0a, // TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA
+        0xc0, 0x14, // TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA
+        0x00, 0x39, // TLS_DHE_RSA_WITH_AES_256_CBC_SHA
+        0xc0, 0x09, // TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA
+        0xc0, 0x13, // TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
+        0x00, 0x33, // TLS_DHE_RSA_WITH_AES_128_CBC_SHA
+        0x00, 0x9d, // TLS_RSA_WITH_AES_256_GCM_SHA384
+        0x00, 0x9c, // TLS_RSA_WITH_AES_128_GCM_SHA256
+        0x00, 0x3d, // TLS_RSA_WITH_AES_256_CBC_SHA256
+        0x00, 0x3c, // TLS_RSA_WITH_AES_128_CBC_SHA256
+        0x00, 0x35, // TLS_RSA_WITH_AES_256_CBC_SHA
+        0x00, 0x2f, // TLS_RSA_WITH_AES_128_CBC_SHA
+        0x00, 0xff, // TLS_EMPTY_RENEGOTIATION_INFO_SCSV
     ],
-    comp_methods_len:  1,
-    comp_methods:      [0],
-    ext_len:           [0; 2],
+    comp_methods_len: 1,
+    comp_methods: [0],
+    ext_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExtServerName {
-    pub ext_type:             [u8; 2],
-    pub ext_len:              [u8; 2],
+    pub ext_type: [u8; 2],
+    pub ext_len: [u8; 2],
     pub server_name_list_len: [u8; 2],
-    pub server_name_type:     u8,
-    pub server_name_len:      [u8; 2],
+    pub server_name_type: u8,
+    pub server_name_len: [u8; 2],
     // followed by: server_name[server_name_len]
 }
 
 const DEFAULT_EXT_SERVER_NAME: ExtServerName = ExtServerName {
-    ext_type:             [0x00, 0x00],
-    ext_len:              [0; 2],
+    ext_type: [0x00, 0x00],
+    ext_len: [0; 2],
     server_name_list_len: [0; 2],
-    server_name_type:     0x00,
-    server_name_len:      [0; 2],
+    server_name_type: 0x00,
+    server_name_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExtSessionTicket {
-    pub session_ticket_type:    [u8; 2],
+    pub session_ticket_type: [u8; 2],
     pub session_ticket_ext_len: [u8; 2],
     // followed by: session_ticket[session_ticket_ext_len]
 }
 
 const DEFAULT_EXT_SESSION_TICKET: ExtSessionTicket = ExtSessionTicket {
-    session_ticket_type:    [0x00, 0x23],
+    session_ticket_type: [0x00, 0x23],
     session_ticket_ext_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExtOthers {
-    pub ec_point_formats_ext_type:      [u8; 2],
-    pub ec_point_formats_ext_len:       [u8; 2],
-    pub ec_point_formats_len:           u8,
-    pub ec_point_formats:               [u8; 3],
-    pub elliptic_curves_type:           [u8; 2],
-    pub elliptic_curves_ext_len:        [u8; 2],
-    pub elliptic_curves_len:            [u8; 2],
-    pub elliptic_curves:                [u8; 8],
-    pub sig_algos_type:                 [u8; 2],
-    pub sig_algos_ext_len:              [u8; 2],
-    pub sig_algos_len:                  [u8; 2],
-    pub sig_algos:                      [u8; 30],
-    pub encrypt_then_mac_type:          [u8; 2],
-    pub encrypt_then_mac_ext_len:       [u8; 2],
-    pub extended_master_secret_type:    [u8; 2],
+    pub ec_point_formats_ext_type: [u8; 2],
+    pub ec_point_formats_ext_len: [u8; 2],
+    pub ec_point_formats_len: u8,
+    pub ec_point_formats: [u8; 3],
+    pub elliptic_curves_type: [u8; 2],
+    pub elliptic_curves_ext_len: [u8; 2],
+    pub elliptic_curves_len: [u8; 2],
+    pub elliptic_curves: [u8; 8],
+    pub sig_algos_type: [u8; 2],
+    pub sig_algos_ext_len: [u8; 2],
+    pub sig_algos_len: [u8; 2],
+    pub sig_algos: [u8; 30],
+    pub encrypt_then_mac_type: [u8; 2],
+    pub encrypt_then_mac_ext_len: [u8; 2],
+    pub extended_master_secret_type: [u8; 2],
     pub extended_master_secret_ext_len: [u8; 2],
 }
 
 const DEFAULT_EXT_OTHERS: ExtOthers = ExtOthers {
-    ec_point_formats_ext_type:      [0x00, 0x0b],
-    ec_point_formats_ext_len:       [0x00, 0x04],
-    ec_point_formats_len:           3,
-    ec_point_formats:               [0x01, 0x02, 0x03],
-    elliptic_curves_type:           [0x00, 0x0a],
-    elliptic_curves_ext_len:        [0x00, 0x0a],
-    elliptic_curves_len:            [0x00, 0x08],
-    elliptic_curves:                [0x00, 0x1d, 0x00, 0x17, 0x00, 0x19, 0x00, 0x18],
-    sig_algos_type:                 [0x00, 0x0d],
-    sig_algos_ext_len:              [0x00, 0x20],
-    sig_algos_len:                  [0x00, 0x1e],
-    sig_algos:                      [
-        0x06, 0x01, 0x06, 0x02, 0x06, 0x03, // ECDSA
-        0x05, 0x01, 0x05, 0x02, 0x05, 0x03, // Ed25519 / RSA
-        0x04, 0x01, 0x04, 0x02, 0x04, 0x03, // Others
-        0x03, 0x01, 0x03, 0x02, 0x03, 0x03, 0x02, 0x01, 0x02, 0x02, 0x02, 0x03, // Last line
+    ec_point_formats_ext_type: [0x00, 0x0b],
+    ec_point_formats_ext_len: [0x00, 0x04],
+    ec_point_formats_len: 3,
+    // 0x00 => uncompressed
+    // 0x01 => ansiX962_compressed_prime
+    // 0x02 => ansiX962_compressed_char2
+    ec_point_formats: [0x01, 0x00, 0x02],
+    elliptic_curves_type: [0x00, 0x0a],
+    elliptic_curves_ext_len: [0x00, 0x0a], // 10
+    elliptic_curves_len: [0x00, 0x08],     // 8
+    elliptic_curves: [
+        0x00, 0x1d, // x25519
+        0x00, 0x17, // secp256r1
+        0x00, 0x19, // secp521r1
+        0x00, 0x18, // secp384r1
     ],
-    encrypt_then_mac_type:          [0x00, 0x16],
-    encrypt_then_mac_ext_len:       [0; 2],
-    extended_master_secret_type:    [0x00, 0x17],
+    sig_algos_type: [0x00, 0x0d],
+    sig_algos_ext_len: [0x00, 0x20], // 32
+    sig_algos_len: [0x00, 0x1e],     // 30 => 30/2=15
+    sig_algos: [
+        0x06, 0x01, // rsa_pkcs1_sha512
+        0x06, 0x02, // rsa_pkcs1_sha384
+        0x06, 0x03, // rsa_pkcs1_sha256
+        0x05, 0x01, // rsa_pkcs1_sha256
+        0x05, 0x02, // rsa_pkcs1_sha384
+        0x05, 0x03, // rsa_pkcs1_sha512
+        0x04, 0x01, // ecdsa_sha256
+        0x04, 0x02, // ecdsa_sha384
+        0x04, 0x03, // ecdsa_sha512
+        0x03, 0x01, // rsa_sha224
+        0x03, 0x02, // ecdsa_sha224
+        0x03, 0x03, // rsa_sha1
+        0x02, 0x01, // rsa_sha1
+        0x02, 0x02, // ecdsa_sha1
+        0x02, 0x03, // dsa_sha1
+    ],
+    encrypt_then_mac_type: [0x00, 0x16],
+    encrypt_then_mac_ext_len: [0; 2],
+    extended_master_secret_type: [0x00, 0x17],
     extended_master_secret_ext_len: [0; 2],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ServerHello {
-    pub content_type:                   u8,
-    pub version:                        [u8; 2],
-    pub len:                            [u8; 2],
-    pub handshake_type:                 u8,
-    pub handshake_len_1:                u8,
-    pub handshake_len_2:                [u8; 2],
-    pub handshake_version:              [u8; 2],
-    pub random_unix_time:               [u8; 4],
-    pub random_bytes:                   [u8; 28],
-    pub session_id_len:                 u8,
-    pub session_id:                     [u8; 32],
-    pub cipher_suite:                   [u8; 2],
-    pub comp_method:                    u8,
-    pub ext_len:                        [u8; 2],
-    pub ext_renego_info_type:           [u8; 2],
-    pub ext_renego_info_ext_len:        [u8; 2],
-    pub ext_renego_info_len:            u8,
-    pub extended_master_secret_type:    [u8; 2],
+    pub content_type: u8,
+    pub version: [u8; 2],
+    pub len: [u8; 2],
+    pub handshake_type: u8,
+    pub handshake_len_1: u8,
+    pub handshake_len_2: [u8; 2],
+    pub handshake_version: [u8; 2],
+    pub random_unix_time: [u8; 4],
+    pub random_bytes: [u8; 28],
+    pub session_id_len: u8,
+    pub session_id: [u8; 32],
+    pub cipher_suite: [u8; 2],
+    pub comp_method: u8,
+    pub ext_len: [u8; 2],
+    pub ext_renego_info_type: [u8; 2],
+    pub ext_renego_info_ext_len: [u8; 2],
+    pub ext_renego_info_len: u8,
+    pub extended_master_secret_type: [u8; 2],
     pub extended_master_secret_ext_len: [u8; 2],
-    pub ec_point_formats_ext_type:      [u8; 2],
-    pub ec_point_formats_ext_len:       [u8; 2],
-    pub ec_point_formats_len:           u8,
-    pub ec_point_formats:               [u8; 1],
+    pub ec_point_formats_ext_type: [u8; 2],
+    pub ec_point_formats_ext_len: [u8; 2],
+    pub ec_point_formats_len: u8,
+    pub ec_point_formats: [u8; 1],
 }
 
 const DEFAULT_SERVER_HELLO: ServerHello = ServerHello {
-    content_type:                   0x16,
-    version:                        [0x03, 0x01],
-    len:                            [0x39, 0x31], // 91
-    handshake_type:                 0x02,
-    handshake_len_1:                0,
-    handshake_len_2:                [0x38, 0x37], // 87
-    handshake_version:              [0x03, 0x03],
-    random_unix_time:               [0; 4],
-    random_bytes:                   [0; 28],
-    session_id_len:                 32,
-    session_id:                     [0; 32],
-    cipher_suite:                   [0xcc, 0xa8],
-    comp_method:                    0,
-    ext_len:                        [0; 2],
-    ext_renego_info_type:           [0xff, 0x01],
-    ext_renego_info_ext_len:        [0x00, 0x01],
-    ext_renego_info_len:            0,
-    extended_master_secret_type:    [0x00, 0x17],
+    content_type: 0x16,    // Handshake
+    version: [0x03, 0x01], // TLS 1.0 record layer
+    len: [0x39, 0x31],     // 91
+    handshake_type: 0x02,
+    handshake_len_1: 0,
+    handshake_len_2: [0x00, 0x57],   // 87
+    handshake_version: [0x03, 0x03], // TLS 1.2
+    random_unix_time: [0; 4],
+    random_bytes: [0; 28],
+    session_id_len: 0x20, // 32
+    session_id: [0; 32],
+    cipher_suite: [0xcc, 0xa8], // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+    comp_method: 0,             // null compression
+    ext_len: [0; 2],
+    ext_renego_info_type: [0xff, 0x01],
+    ext_renego_info_ext_len: [0x00, 0x01],
+    ext_renego_info_len: 0,
+    extended_master_secret_type: [0x00, 0x17],
     extended_master_secret_ext_len: [0; 2],
-    ec_point_formats_ext_type:      [0x00, 0x0b],
-    ec_point_formats_ext_len:       [0x00, 0x02],
-    ec_point_formats_len:           1,
-    ec_point_formats:               [0x00],
+    ec_point_formats_ext_type: [0x00, 0x0b],
+    ec_point_formats_ext_len: [0x00, 0x02],
+    ec_point_formats_len: 1,
+    ec_point_formats: [0x00],
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct ChangeCipherSpec {
     pub content_type: u8,
-    pub version:      [u8; 2],
-    pub len:          [u8; 2],
-    pub msg:          u8,
+    pub version: [u8; 2],
+    pub len: [u8; 2],
+    pub msg: u8,
 }
 
 const DEFAULT_CHANGE_CIPHER_SPEC: ChangeCipherSpec = ChangeCipherSpec {
-    content_type: 0x14,
-    version:      [0x03, 0x03],
-    len:          [0x00, 0x01],
-    msg:          0x01,
+    content_type: 0x14,    // ChangeCipherSpec
+    version: [0x03, 0x03], // TLS 1.2
+    len: [0x00, 0x01],
+    msg: 0x01,
 };
 
 #[repr(C, packed)]
 #[derive(Debug, Copy, Clone)]
 pub struct EncryptedHandshake {
     pub content_type: u8,
-    pub version:      [u8; 2],
-    pub len:          [u8; 2],
+    pub version: [u8; 2],
+    pub len: [u8; 2],
     // followed by: msg[len]
 }
 
 const DEFAULT_ENCRYPTED_HANDSHAKE: EncryptedHandshake = EncryptedHandshake {
-    content_type: 0x16,
-    version:      [0x03, 0x03],
-    len:          [0; 2],
+    content_type: 0x16,    // Handshake Protocol
+    version: [0x03, 0x03], // TLS 1.2
+    len: [0; 2],
 };
 
+// +-------------+-------------+-------------+-------------+-------------+
+// | ContentType | Version(MSB)| Version(LSB)| Length(2B)  | Payload     |
+// +-------------+-------------+-------------+-------------+-------------+
+// |     17      |     03      |     03      |    xx xx    | encrypted   |
 const TLS_DATA_HEADER: [u8; 3] = [0x17, 0x03, 0x03];
 
 #[derive(Debug)]
@@ -255,6 +302,8 @@ impl Tls {
 
         while scan_pos < buf.len() {
             if state.frame.len == 0 {
+                // STATE 1: Parsing a new TLS Frame Header
+                // Validate and parse the 5-byte TLS record header byte-by-byte
                 if state.frame.idx >= 0
                     && state.frame.idx < 3
                     && buf[scan_pos] != TLS_DATA_HEADER[state.frame.idx as usize]
@@ -266,20 +315,26 @@ impl Tls {
                     data_end_pos += 1;
                 }
 
+                // Move forward to process the next header byte
                 state.frame.idx += 1;
                 scan_pos += 1;
 
+                // Once all 5 bytes of the header are collected, parse the exact frame payload size
                 if state.frame.idx == 5 {
                     state.frame.len = u16::from_be_bytes(state.frame.buf);
-                    state.frame.idx = 0;
+                    state.frame.idx = 0; // Reset index for the next frame header
                 }
             } else {
+                // STATE 2: Extracting and Compacting TLS Payload Data
+                // Security check: Prevent malicious or malformed oversized TLS frames (standard max is 16KB, i.e., 1 << 14)
                 if state.frame.len > (1 << 14) {
                     return Result::Error("TLS frame too large".to_string());
                 }
 
                 let remain_len = buf.len() - scan_pos;
-                if remain_len > state.frame.len as usize {
+
+                if remain_len >= state.frame.len as usize {
+                    // Current buffer contains enough data to fully satisfy the current frame
                     buf.copy_within(
                         scan_pos..(scan_pos + state.frame.len as usize),
                         data_end_pos,
@@ -288,6 +343,7 @@ impl Tls {
                     data_end_pos += state.frame.len as usize;
                     state.frame.len = 0;
                 } else {
+                    // Incomplete frame; current buffer does not have enough bytes
                     buf.copy_within(scan_pos..(scan_pos + remain_len), data_end_pos);
                     scan_pos = buf.len();
                     data_end_pos += remain_len;
@@ -296,6 +352,7 @@ impl Tls {
             }
         }
 
+        // Truncate the buffer to discard the trailing redundant/dirty data left behind by the compaction
         buf.truncate(data_end_pos);
 
         Result::Okay
@@ -303,12 +360,16 @@ impl Tls {
 }
 
 impl Obfs for Tls {
+    fn name(&self) -> &str {
+        "tls1.2"
+    }
+
     fn encode_request(&self, buf: &mut BytesMut, state: &mut State) {
-        if state.encode_stage == Stage::Disable {
+        if state.enc_stage == Stage::Disable {
             return;
         }
 
-        if state.encode_stage == Stage::Initial {
+        if state.enc_stage == Stage::Initial {
             let buf_len = buf.len();
             let hello_len = size_of::<ClientHello>();
             let server_name_len = size_of::<ExtServerName>();
@@ -359,18 +420,18 @@ impl Obfs for Tls {
             buf.extend_from_slice(self.host.as_bytes());
             buf.extend_from_slice(as_bytes(&others));
 
-            state.encode_stage = Stage::Continue;
-        } else if state.encode_stage == Stage::Continue {
+            state.enc_stage = Stage::Continue;
+        } else if state.enc_stage == Stage::Continue {
             self.encode_app_data(buf);
         }
     }
 
     fn encode_response(&self, buf: &mut BytesMut, state: &mut State) {
-        if state.encode_stage == Stage::Disable {
+        if state.enc_stage == Stage::Disable {
             return;
         }
 
-        if state.encode_stage == Stage::Initial {
+        if state.enc_stage == Stage::Initial {
             let buf_len = buf.len();
             // let hello_len = size_of::<ServerHello>();
             // let change_cipher_len = size_of::<ChangeCipherSpec>();
@@ -409,17 +470,19 @@ impl Obfs for Tls {
             buf.extend_from_slice(as_bytes(&change_cipher_spec));
             buf.extend_from_slice(as_bytes(&encrypted_handshake));
             buf.extend_from_slice(&original_payload);
-        } else if state.encode_stage == Stage::Continue {
+
+            state.enc_stage = Stage::Continue;
+        } else if state.enc_stage == Stage::Continue {
             self.encode_app_data(buf);
         }
     }
 
     fn decode_request(&self, buf: &mut BytesMut, state: &mut State) -> Result {
-        if state.decode_stage == Stage::Disable {
+        if state.dec_stage == Stage::Disable {
             return Result::Okay;
         }
 
-        if state.decode_stage == Stage::Initial {
+        if state.dec_stage == Stage::Initial {
             // Client Hello Header
             let hello_header_size = size_of::<ClientHello>();
             if buf.len() < hello_header_size {
@@ -468,7 +531,7 @@ impl Obfs for Tls {
             }
             *buf = new_buf;
 
-            state.decode_stage = Stage::Continue;
+            state.dec_stage = Stage::Continue;
 
             // extra
             if buf.len() > ticket_len {
@@ -476,7 +539,7 @@ impl Obfs for Tls {
             } else {
                 state.frame.idx = (buf.len() - ticket_len) as isize;
             }
-        } else if state.decode_stage == Stage::Continue {
+        } else if state.dec_stage == Stage::Continue {
             return self.decode_app_data(buf, 0, state);
         }
 
@@ -484,11 +547,11 @@ impl Obfs for Tls {
     }
 
     fn decode_response(&self, buf: &mut BytesMut, state: &mut State) -> Result {
-        if state.decode_stage == Stage::Disable {
+        if state.dec_stage == Stage::Disable {
             return Result::Okay;
         }
 
-        if state.decode_stage == Stage::Initial {
+        if state.dec_stage == Stage::Initial {
             // Server Hello Header
             let hello_len = size_of::<ServerHello>();
             if buf.len() < hello_len {
@@ -516,14 +579,14 @@ impl Obfs for Tls {
             // discard ServerHello + ChangeCipherSpec + EncryptedHandshake header
             buf.advance(tls_header_len);
 
-            state.decode_stage = Stage::Continue;
+            state.dec_stage = Stage::Continue;
 
             if buf.len() > msg_len {
                 return self.decode_app_data(buf, msg_len, state);
             } else {
-                state.frame.idx = (buf.len() - msg_len) as isize;
+                state.frame.idx = (buf.len() as isize) - (msg_len as isize);
             }
-        } else if state.decode_stage == Stage::Continue {
+        } else if state.dec_stage == Stage::Continue {
             return self.decode_app_data(buf, 0, state);
         }
 
@@ -549,15 +612,15 @@ impl Obfs for Tls {
     }
 
     fn disable(&self, state: &mut State) {
-        state.encode_stage = Stage::Disable;
-        state.decode_stage = Stage::Disable;
+        state.enc_stage = Stage::Disable;
+        state.dec_stage = Stage::Disable;
     }
 
     fn is_enabled(&self, state: &mut State) -> bool {
-        state.encode_stage != Stage::Disable && state.decode_stage != Stage::Disable
+        state.enc_stage != Stage::Disable && state.dec_stage != Stage::Disable
     }
 
-    fn send_empty(&self) -> bool {
+    fn allows_empty_body(&self) -> bool {
         false
     }
 }

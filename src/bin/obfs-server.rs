@@ -160,6 +160,8 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
     let mut client_state = State::new();
     let mut client_buf = BytesMut::with_capacity(BUF_SIZE);
 
+    let _ = client_stream.set_nodelay(true);
+
     let remote_stream =
         match handshake_and_connect(&ctx, &mut client_stream, &mut client_state, &mut client_buf)
             .await
@@ -171,7 +173,6 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
             }
         };
 
-    let _ = client_stream.set_nodelay(true);
     let _ = remote_stream.set_nodelay(true);
 
     let (mut client_read, mut client_write) = client_stream.into_split();
@@ -194,7 +195,7 @@ async fn handle_accept(ctx: Arc<Context>, mut client_stream: TcpStream) {
 
     let client_to_remote = tokio::spawn(async move {
         let mut buf = BytesMut::with_capacity(BUF_SIZE);
-        // Use the post-handshake state: decode_stage is already Stage::Continue,
+        // Use the post-handshake state: dec_stage is already Stage::Continue,
         // so decode_request passes data through without trying to strip a new header.
         let mut state = client_state;
 
@@ -336,9 +337,9 @@ async fn handshake_and_connect(
     let engine = ctx.engine.clone();
 
     let rand_secs = rand::rng().random_range(0..MAX_REQUEST_TIMEOUT);
+    let client_timeout = Duration::from_secs(timeout_secs);
     let mut current_timeout =
         Duration::from_secs((timeout_secs.min(MAX_REQUEST_TIMEOUT)) + rand_secs);
-    let client_timeout = Duration::from_secs(timeout_secs);
 
     loop {
         match timeout(current_timeout, client_stream.read_buf(buf)).await {
@@ -346,27 +347,37 @@ async fn handshake_and_connect(
                 tracing::debug!("Client connection has been closed");
                 return Err(Error::from(ErrorKind::UnexpectedEof).into());
             }
-            Ok(Ok(_n)) => {
+            Ok(Ok(n)) => {
+                STATS
+                    .tx
+                    .fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
+
                 current_timeout = client_timeout;
 
                 let tmp = buf.clone().freeze();
                 if engine.is_enabled(state) {
                     match engine.check_header(&tmp) {
                         ObfsResult::Okay => match engine.decode_request(buf, state) {
-                            ObfsResult::Okay => break,
+                            ObfsResult::Okay => {
+                                tracing::debug!("handshake: decode request success");
+                                break;
+                            }
                             ObfsResult::NeedMore => continue,
                             ObfsResult::Error(_) => {
+                                tracing::debug!("handshake: decode request failed");
                                 engine.disable(state);
                                 break;
                             }
                         },
                         ObfsResult::NeedMore => continue,
-                        ObfsResult::Error(_) => {
+                        ObfsResult::Error(e) => {
+                            tracing::debug!("handshake: check header failed. err: {:?}", e);
                             engine.disable(state);
                             break;
                         }
                     }
                 } else {
+                    tracing::debug!("handshake: engine is desabled");
                     break;
                 }
             }
@@ -381,7 +392,8 @@ async fn handshake_and_connect(
         }
     }
 
-    if reverse_proxy && engine.send_empty() {
+    if reverse_proxy && engine.allows_empty_body() {
+        tracing::debug!("handshake: reverse proxy mode");
         let mut tmp = BytesMut::new();
         engine.encode_request(&mut tmp, state);
         client_stream.write_all(&tmp).await?;
@@ -394,18 +406,13 @@ async fn handshake_and_connect(
     // If the engine is disabled (header check failed), try to override the target with the
     // failover address. If none is configured or parsing fails, keep the default backend.
     if !engine.is_enabled(state) {
+        tracing::debug!("handshake: failover mode");
         if let Some(addr) = &failover {
             if let Ok((h, p)) = utils::parse_host_port(addr) {
-                tracing::debug!("Obfs header invalid; routing to failover {}:{}", h, p);
+                tracing::debug!("Obfs handshake; routing to failover {}:{}", h, p);
                 host = h;
                 port = p;
-            } else {
-                tracing::debug!(
-                    "Obfs header invalid; failover address unparseable, using default backend"
-                );
             }
-        } else {
-            tracing::debug!("Obfs header invalid; no failover configured, using default backend");
         }
     }
 
