@@ -123,7 +123,7 @@ async fn do_run(config: Arc<RwLock<Config>>) {
     loop {
         match listener.accept().await {
             Ok((client_stream, client_addr)) => {
-                tracing::info!("Accepted incoming connection from {}", client_addr);
+                tracing::debug!("Accepted incoming connection from {}", client_addr);
 
                 let ctx = Arc::clone(&ctx);
                 tokio::spawn(async move {

@@ -129,7 +129,7 @@ async fn do_run(config: Arc<RwLock<Config>>) {
             loop {
                 match listener.accept().await {
                     Ok((client_stream, client_addr)) => {
-                        tracing::info!("Accepted incoming connection from {}", client_addr);
+                        tracing::debug!("Accepted incoming connection from {}", client_addr);
                         let ctx = Arc::clone(&ctx);
 
                         tokio::spawn(async move {
@@ -421,7 +421,7 @@ async fn handshake_and_connect(
         .parse()
         .map_err(|e| Error::new(ErrorKind::InvalidInput, e))?;
 
-    tracing::info!("Handshake complete, connecting to remote {}", remote_addr);
+    tracing::debug!("Handshake complete, connecting to remote {}", remote_addr);
     let stream = create_outbound_stream(remote_addr, Arc::clone(&ctx.config), true).await?;
 
     Ok(stream)
