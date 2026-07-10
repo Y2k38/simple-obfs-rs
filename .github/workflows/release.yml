@@ -60,20 +60,7 @@ jobs:
             (cd dist && tar -czvf "$PKG_NAME.${{ matrix.ext }}" "$PKG_NAME/")
           fi
 
-      # Step 6: Generate SHA-256 hash for the archive
-      - name: Calculate SHA256
-        shell: bash
-        run: |
-          cd dist
-          ARCHIVE_FILE="${{ github.event.repository.name }}-${{ matrix.target }}.${{ matrix.ext }}"
-
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "$ARCHIVE_FILE" | awk '{print $1}' > "$ARCHIVE_FILE.sha256"
-          else
-            shasum -a 256 "$ARCHIVE_FILE" | awk '{print $1}' > "$ARCHIVE_FILE.sha256"
-          fi
-
-      # Step 7: Upload archives and checksums to GitHub Release
+      # Step 6: Upload archives and checksums to GitHub Release
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
