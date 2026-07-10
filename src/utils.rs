@@ -2,7 +2,6 @@ use std::io::{Error, ErrorKind};
 use std::net::{AddrParseError, IpAddr, SocketAddr};
 use std::sync::Arc;
 
-use nix::unistd::{User, setgid, setuid};
 use socket2::SockAddr;
 use socket2::Socket;
 use socket2::{Domain, Type};
@@ -41,7 +40,10 @@ pub fn parse_host_port(input: &str) -> Result<(String, u16), String> {
     Err(format!("Invalid address format: {}", input))
 }
 
+#[cfg(unix)]
 pub fn switch_user(username: &str) -> Result<(), AppError> {
+    use nix::unistd::{User, setgid, setuid};
+
     let user = User::from_name(username)
         .map_err(|e| AppError::StartupFailed("user lookup", e.to_string()))?
         .ok_or_else(|| {
@@ -55,6 +57,14 @@ pub fn switch_user(username: &str) -> Result<(), AppError> {
         .map_err(|e| AppError::StartupFailed("setuid (user transition)", e.to_string()))?;
 
     Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn switch_user(_username: &str) -> Result<(), AppError> {
+    Ok(())
+
+    // Or throw an error
+    // Err(AppError::StartupFailed("switch_user", "User switching is not supported on this platform".to_string()))
 }
 
 pub async fn get_sockaddr(

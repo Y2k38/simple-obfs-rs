@@ -30,7 +30,8 @@ pub async fn listen(token: CancellationToken) -> Result<(), AppError> {
     };
 
     #[cfg(windows)]
-    let mut win_term = tokio::signal::windows::ctrl_c().map_err(AppError::RegisterFailed)?;
+    let mut win_term = tokio::signal::windows::ctrl_c()
+        .map_err(|e| AppError::StartupFailed("windows signal registration", e.to_string()))?;
 
     loop {
         #[cfg(unix)]
